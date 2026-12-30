@@ -4,10 +4,10 @@ export type LibraryStatus = 'reading' | 'plan_to_read' | 'completed' | 'on_hold'
 
 export type ReaderMode = 'webtoon' | 'single' | 'double';
 export type ReadingDirection = 'ltr' | 'rtl';
-export type PageFitMode = 'contain' | 'width' | 'original';
+export type PageFitMode = 'contain' | 'width' | 'height' | 'original';
 export type AppLocale = 'en' | 'fr' | 'es' | 'zh';
 export type ThemeMode = 'midnight' | 'obsidian' | 'twilight' | 'paper';
-export type AccentPreset = 'aurora' | 'sakura' | 'ocean' | 'emerald' | 'amber' | 'violet';
+export type AccentPreset = 'aurora' | 'sakura' | 'ocean' | 'emerald' | 'amber' | 'violet' | 'custom';
 
 export interface OfflineChapterMeta {
   chapterId: string;
@@ -27,6 +27,28 @@ export interface OfflinePageBlob {
   imageUrl: string;
   mimeType: string;
   blob: Blob;
+}
+
+export interface PageCacheBlobEntry {
+  /** Primary key: trimmed image URL */
+  url: string;
+  chapterId?: string;
+  host: string;
+  referer: string;
+  mimeType: string;
+  sizeBytes: number;
+  blob: Blob;
+  cachedAt: number;
+  lastAccessedAt: number;
+}
+
+export interface ChapterPageListCacheEntry {
+  chapterId: string;
+  sourceId: string;
+  sourceChapterUrl: string;
+  pages: Array<{ index: number; imageUrl: string; referer?: string }>;
+  cachedAt: number;
+  lastAccessedAt: number;
 }
 
 export interface RepositoryRecord {
@@ -76,6 +98,8 @@ export interface MangaEntity {
   libraryStatus: LibraryStatus;
   categories?: string[];
   preferredSourceId?: string;
+  preferredReaderMode?: ReaderMode;
+  preferredReadingDirection?: ReadingDirection;
   unreadCount: number;
   latestChapterNumber?: number;
   lastCheckedAt?: number;
@@ -122,19 +146,38 @@ export interface ReadingHistoryEntry {
   readAt: number;
 }
 
+export interface BackgroundUpdateEvent {
+  timestamp: number;
+  newChaptersCount: number;
+  checkedMangas: number;
+  cfBlockedSourceIds: string[];
+  failedCount: number;
+  dismissedAt?: number;
+}
+
 export interface AppSettings {
   id: 'default';
   language?: AppLocale;
   themeMode?: ThemeMode;
   accentColor?: AccentPreset;
+  customAccentHex?: string;
   readerMode: ReaderMode;
   readingDirection: ReadingDirection;
   pageFitMode?: PageFitMode;
   webtoonWidth: number;
   webtoonGap?: number;
+  continuousWebtoon?: boolean;
   doublePageOffset: boolean;
+  doublePageGap?: number;
+  autoSplitWideSpreads?: boolean;
   preloadPagesCount: number;
+  pageCacheMaxMb?: number;
+  pageCacheTtlDays?: number;
+  autoHideHud?: boolean;
+  showFloatingPagePill?: boolean;
   updateIntervalMinutes: number;
+  updateCheckStatuses?: LibraryStatus[];
+  lastBackgroundUpdateEvent?: BackgroundUpdateEvent;
   autoOpenCloudflarePopup?: boolean;
   autoDeleteOfflineOnRead?: boolean;
   desktopNotifications?: boolean;

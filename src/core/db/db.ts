@@ -3,11 +3,13 @@ import type {
   AppLocale,
   AppSettings,
   ChapterEntity,
+  ChapterPageListCacheEntry,
   InstalledSourceRecord,
   MangaEntity,
   MangaSourceLink,
   OfflineChapterMeta,
   OfflinePageBlob,
+  PageCacheBlobEntry,
   ReadingHistoryEntry,
   RepositoryRecord,
   TemplateRecord,
@@ -38,14 +40,23 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   language: detectBrowserLocale(),
   themeMode: 'midnight',
   accentColor: 'aurora',
+  customAccentHex: '#6366f1',
   readerMode: 'webtoon',
   readingDirection: 'ltr',
   pageFitMode: 'contain',
   webtoonWidth: 820,
   webtoonGap: 0,
+  continuousWebtoon: true,
   doublePageOffset: true,
+  doublePageGap: 0,
+  autoSplitWideSpreads: true,
   preloadPagesCount: 4,
+  pageCacheMaxMb: 2048,
+  pageCacheTtlDays: 5,
+  autoHideHud: true,
+  showFloatingPagePill: true,
   updateIntervalMinutes: 120,
+  updateCheckStatuses: ['reading', 'plan_to_read', 'on_hold'],
   autoOpenCloudflarePopup: true,
   autoDeleteOfflineOnRead: false,
   desktopNotifications: true,
@@ -85,6 +96,8 @@ export class KumoYomiDB extends Dexie {
   coverBlobs!: EntityTable<CoverBlobCacheEntry, 'url'>;
   offlineChapters!: EntityTable<OfflineChapterMeta, 'chapterId'>;
   chapterPageBlobs!: EntityTable<OfflinePageBlob, 'id'>;
+  pageCacheBlobs!: EntityTable<PageCacheBlobEntry, 'url'>;
+  chapterPageLists!: EntityTable<ChapterPageListCacheEntry, 'chapterId'>;
   settings!: EntityTable<AppSettings, 'id'>;
 
   constructor() {
@@ -113,6 +126,37 @@ export class KumoYomiDB extends Dexie {
       coverBlobs: 'url, cachedAt',
       offlineChapters: 'chapterId, mangaId, sourceId, cachedAt',
       chapterPageBlobs: 'id, chapterId, pageIndex',
+      settings: 'id',
+    });
+    this.version(3).stores({
+      repositories: 'id, url, lastFetchedAt',
+      templates: 'id, repoId',
+      sources: 'id, repoId, enabled, lang',
+      mangas: 'id, normalizedKey, favorite, libraryStatus, updatedAt, unreadCount',
+      mangaSources: 'id, mangaId, sourceId, sourceMangaUrl, [mangaId+sourceId], [sourceId+sourceMangaUrl]',
+      chapters:
+        'id, mangaId, sourceId, sourceChapterUrl, chapterNumber, read, isNew, [mangaId+sourceId], [sourceId+sourceChapterUrl]',
+      history: 'id, mangaId, chapterId, readAt',
+      coverBlobs: 'url, cachedAt',
+      offlineChapters: 'chapterId, mangaId, sourceId, cachedAt',
+      chapterPageBlobs: 'id, chapterId, pageIndex',
+      pageCacheBlobs: 'url, lastAccessedAt, cachedAt, chapterId, host',
+      settings: 'id',
+    });
+    this.version(4).stores({
+      repositories: 'id, url, lastFetchedAt',
+      templates: 'id, repoId',
+      sources: 'id, repoId, enabled, lang',
+      mangas: 'id, normalizedKey, favorite, libraryStatus, updatedAt, unreadCount',
+      mangaSources: 'id, mangaId, sourceId, sourceMangaUrl, [mangaId+sourceId], [sourceId+sourceMangaUrl]',
+      chapters:
+        'id, mangaId, sourceId, sourceChapterUrl, chapterNumber, read, isNew, [mangaId+sourceId], [sourceId+sourceChapterUrl]',
+      history: 'id, mangaId, chapterId, readAt',
+      coverBlobs: 'url, cachedAt',
+      offlineChapters: 'chapterId, mangaId, sourceId, cachedAt',
+      chapterPageBlobs: 'id, chapterId, pageIndex',
+      pageCacheBlobs: 'url, lastAccessedAt, cachedAt, chapterId, host',
+      chapterPageLists: 'chapterId, sourceId, cachedAt, lastAccessedAt',
       settings: 'id',
     });
   }

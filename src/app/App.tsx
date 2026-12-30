@@ -16,9 +16,15 @@ export function App() {
       {route.name === 'library' && <LibraryPage />}
       {route.name === 'updates' && <UpdatesPage />}
       {route.name === 'explore' && (
-        <ExplorePage initialSourceId={route.sourceId} initialQuery={route.query} />
+        <ExplorePage
+          initialSourceId={route.sourceId}
+          initialMode={route.mode}
+          initialQuery={route.query}
+        />
       )}
-      {route.name === 'manga' && <MangaDetailPage mangaId={route.mangaId} />}
+      {route.name === 'manga' && (
+        <MangaDetailPage mangaId={route.mangaId} initialSourceId={route.sourceId} />
+      )}
       {route.name === 'reader' && (
         <ReaderPage mangaId={route.mangaId} chapterId={route.chapterId} />
       )}

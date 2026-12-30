@@ -1,9 +1,14 @@
 import { db, getOrCreateSettings, hashStableId, normalizeMangaKey } from '@/src/core/db/db';
+import { notifyBadgeCount } from '@/src/core/extension/browserBridge';
+import { isLowResCoverUrl, shouldReplaceCoverUrl } from '@/src/core/parser/coverQuality';
 import type {
+  AppSettings,
   ChapterEntity,
   LibraryStatus,
   MangaEntity,
   MangaSourceLink,
+  ReaderMode,
+  ReadingDirection,
   ReadingHistoryEntry,
 } from '@/src/core/types/manga';
 import type { ParsedCatalogueItem, ParsedChapterItem, ParsedMangaDetails } from '@/src/core/types/source';
@@ -27,7 +32,7 @@ export async function upsertMangaFromCatalogueItem(
     if (existingLink) {
       const existingManga = await db.mangas.get(existingLink.mangaId);
       if (existingManga) {
-        if (!existingManga.coverUrl && item.coverUrl) {
+        if (shouldReplaceCoverUrl(existingManga.coverUrl, item.coverUrl)) {
           await db.mangas.update(existingManga.id, { coverUrl: item.coverUrl, updatedAt: now });
           existingManga.coverUrl = item.coverUrl;
         }
@@ -53,7 +58,7 @@ export async function upsertMangaFromCatalogueItem(
         updatedAt: now,
       };
       await db.mangas.put(manga);
-    } else if (!manga.coverUrl && item.coverUrl) {
+    } else if (shouldReplaceCoverUrl(manga.coverUrl, item.coverUrl)) {
       await db.mangas.update(manga.id, { coverUrl: item.coverUrl, updatedAt: now });
       manga = { ...manga, coverUrl: item.coverUrl, updatedAt: now };
     }
@@ -83,7 +88,7 @@ export async function saveMangaDetails(
   details: ParsedMangaDetails,
 ): Promise<MangaEntity | undefined> {
   const now = Date.now();
-  return db.transaction('rw', [db.mangas, db.mangaSources], async () => {
+  return db.transaction('rw', [db.mangas, db.mangaSources, db.history], async () => {
     const current = await db.mangas.get(mangaId);
     if (!current) return undefined;
 
@@ -91,10 +96,16 @@ export async function saveMangaDetails(
       new Set([...current.altTitles, ...(details.altTitles ?? [])].filter(Boolean)),
     );
 
+    const nextCoverUrl =
+      details.coverUrl &&
+      !(current.coverUrl && !isLowResCoverUrl(current.coverUrl) && isLowResCoverUrl(details.coverUrl))
+        ? details.coverUrl
+        : current.coverUrl;
+
     const updated: MangaEntity = {
       ...current,
       title: details.title || current.title,
-      coverUrl: details.coverUrl || current.coverUrl,
+      coverUrl: nextCoverUrl,
       author: details.author ?? current.author,
       artist: details.artist ?? current.artist,
       description: details.description ?? current.description,
@@ -106,6 +117,9 @@ export async function saveMangaDetails(
     };
 
     await db.mangas.put(updated);
+    if (nextCoverUrl && nextCoverUrl !== current.coverUrl) {
+      await db.history.where('mangaId').equals(mangaId).modify({ coverUrl: nextCoverUrl });
+    }
     const linkId = `ms_${hashStableId(`${mangaId}::${sourceId}`)}`;
     await db.mangaSources.put({
       id: linkId,
@@ -113,7 +127,7 @@ export async function saveMangaDetails(
       sourceId,
       sourceMangaUrl: details.url,
       sourceTitle: details.title || current.title,
-      coverUrl: details.coverUrl || current.coverUrl,
+      coverUrl: nextCoverUrl,
       lastSyncedAt: now,
     });
 
@@ -154,6 +168,10 @@ export async function syncSourceChapters(
     }
 
     const hadExistingChapters = existingForSource.length > 0;
+    // Prevent transient empty responses/outages from wiping previously synced chapters
+    if (parsedChapters.length === 0 && hadExistingChapters) {
+      return { chapters: existingForSource, newlyAddedCount: 0 };
+    }
     let newlyAddedCount = 0;
 
     const nextChapters: ChapterEntity[] = parsedChapters.map((item, idx) => {
@@ -220,13 +238,38 @@ export async function toggleFavoriteManga(
     libraryStatus,
     updatedAt: Date.now(),
   });
+  if (!favorite) {
+    await db.chapters.where('mangaId').equals(mangaId).modify({ isNew: false });
+    void syncUnreadNewBadge().catch(() => {});
+  }
 }
 
 export async function setPreferredSource(mangaId: string, sourceId: string): Promise<void> {
-  await db.mangas.update(mangaId, {
-    preferredSourceId: sourceId,
-    updatedAt: Date.now(),
+  await db.transaction('rw', [db.mangas, db.chapters], async () => {
+    const chs = await db.chapters
+      .where('[mangaId+sourceId]')
+      .equals([mangaId, sourceId])
+      .toArray();
+    const unreadCount = chs.filter((c) => !c.read).length;
+    const maxChapterNumber = chs.reduce<number | undefined>((max, c) => {
+      if (c.chapterNumber === null) return max;
+      return max === undefined || c.chapterNumber > max ? c.chapterNumber : max;
+    }, undefined);
+    await db.mangas.update(mangaId, {
+      preferredSourceId: sourceId,
+      ...(chs.length > 0 ? { unreadCount, latestChapterNumber: maxChapterNumber } : {}),
+      updatedAt: Date.now(),
+    });
   });
+}
+
+export async function syncUnreadNewBadge(): Promise<void> {
+  try {
+    const totalNew = await db.chapters.filter((c) => c.isNew && !c.read).count();
+    await notifyBadgeCount(totalNew);
+  } catch {
+    // Ignore badge sync errors in non-extension or headless contexts
+  }
 }
 
 export async function markChaptersReadState(
@@ -257,6 +300,10 @@ export async function markChaptersReadState(
         }
       });
     }
+  }
+
+  if (chapterIds.length > 0) {
+    void syncUnreadNewBadge().catch(() => {});
   }
 }
 
@@ -308,6 +355,38 @@ export async function removeCustomCategory(name: string): Promise<string[]> {
   return next;
 }
 
+export function resolveEffectiveReadingPrefs(
+  manga: Pick<MangaEntity, 'preferredReaderMode' | 'preferredReadingDirection'> | undefined,
+  settings: Pick<AppSettings, 'readerMode' | 'readingDirection'>,
+): { readerMode: ReaderMode; readingDirection: ReadingDirection } {
+  return {
+    readerMode: manga?.preferredReaderMode ?? settings.readerMode,
+    readingDirection: manga?.preferredReadingDirection ?? settings.readingDirection,
+  };
+}
+
+export async function setMangaReadingPreferences(
+  mangaId: string,
+  patch: { readerMode?: ReaderMode; readingDirection?: ReadingDirection },
+): Promise<void> {
+  const updates: Partial<MangaEntity> = {};
+  if (patch.readerMode !== undefined) {
+    updates.preferredReaderMode = patch.readerMode;
+  }
+  if (patch.readingDirection !== undefined) {
+    updates.preferredReadingDirection = patch.readingDirection;
+  }
+  if (Object.keys(updates).length === 0) return;
+  await db.mangas.update(mangaId, updates);
+}
+
+export async function clearMangaReadingPreferences(mangaId: string): Promise<void> {
+  await db.mangas.update(mangaId, {
+    preferredReaderMode: undefined,
+    preferredReadingDirection: undefined,
+  });
+}
+
 export async function recordChapterProgress(params: {
   mangaId: string;
   chapterId: string;
@@ -356,4 +435,6 @@ export async function recordChapterProgress(params: {
     };
     await db.history.put(historyEntry);
   });
+
+  void syncUnreadNewBadge().catch(() => {});
 }

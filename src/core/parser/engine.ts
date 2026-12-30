@@ -4,7 +4,18 @@ import {
   sendBackgroundMessage,
 } from '@/src/core/extension/browserBridge';
 import { extractChapterNumber } from '@/src/core/parser/chapterNumber';
+import { normalizeChaptersDescending } from '@/src/core/parser/chapterOrder';
+import {
+  isLazyPlaceholderDataUrl,
+  pickLargestSrcsetUrl,
+  upgradeCoverImageUrl,
+} from '@/src/core/parser/coverQuality';
 import { parseFlexibleDate } from '@/src/core/parser/dateParser';
+import {
+  decodeHtmlEntitiesSafe,
+  isElementNode,
+  parseHtmlDocument,
+} from '@/src/core/parser/domParser';
 import {
   CloudflareChallengeError,
   extractJsonFromHtmlScript,
@@ -17,6 +28,7 @@ import {
 import type {
   CatalogueEndpointConfig,
   FieldExtractor,
+  ItemExcludeRule,
   MangaPublicationStatus,
   NumberedPagesConfig,
   ParsedCatalogueItem,
@@ -28,12 +40,60 @@ import type {
   SourceConfig,
 } from '@/src/core/types/source';
 
+export { parseHtmlDocument };
+
 export function getByDotPath(obj: unknown, path: string | undefined): unknown {
   if (!path) return obj;
   const parts = path.split('.').filter(Boolean);
   let current: unknown = obj;
-  for (const part of parts) {
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]!;
     if (current === null || current === undefined) return undefined;
+
+    if (part === '*') {
+      if (typeof current === 'object' && !Array.isArray(current)) {
+        const vals = Object.values(current as Record<string, unknown>);
+        current = vals.find((v) => v !== null && v !== undefined && String(v).trim() !== '');
+        continue;
+      }
+      return undefined;
+    }
+
+    if (part.endsWith('[]')) {
+      const fieldName = part.slice(0, -2);
+      const arr = fieldName
+        ? typeof current === 'object' && !Array.isArray(current)
+          ? (current as Record<string, unknown>)[fieldName]
+          : undefined
+        : current;
+      if (!Array.isArray(arr)) return undefined;
+      const rest = parts.slice(i + 1).join('.');
+      return rest
+        ? arr
+            .map((el) => getByDotPath(el, rest))
+            .filter((v) => v !== undefined && v !== null)
+        : arr;
+    }
+
+    const predMatch = /^([^[]*)\[([^=\]]+)=([^\]]+)\]$/.exec(part);
+    if (predMatch) {
+      const fieldName = predMatch[1]!;
+      const predKey = predMatch[2]!.trim();
+      const predVal = predMatch[3]!.trim();
+      const arr = fieldName
+        ? typeof current === 'object' && !Array.isArray(current)
+          ? (current as Record<string, unknown>)[fieldName]
+          : undefined
+        : current;
+      if (!Array.isArray(arr)) return undefined;
+      current = arr.find((el) => {
+        if (!el || typeof el !== 'object') return false;
+        const val = (el as Record<string, unknown>)[predKey];
+        return val !== undefined && val !== null && String(val) === predVal;
+      });
+      continue;
+    }
+
     if (Array.isArray(current)) {
       const idx = Number.parseInt(part, 10);
       if (Number.isNaN(idx)) return undefined;
@@ -45,10 +105,6 @@ export function getByDotPath(obj: unknown, path: string | undefined): unknown {
     }
   }
   return current;
-}
-
-export function parseHtmlDocument(html: string): Document {
-  return new DOMParser().parseFromString(html, 'text/html');
 }
 
 function readOwnText(element: Element): string {
@@ -65,6 +121,9 @@ function readSingleAttribute(element: Element, attrName: string): string {
   if (attrName === 'text') return element.textContent ?? '';
   if (attrName === 'ownText') return readOwnText(element);
   if (attrName === 'html') return element.innerHTML ?? '';
+  if (attrName === 'srcset' || attrName === 'data-srcset' || attrName === 'data-lazy-srcset') {
+    return pickLargestSrcsetUrl(element.getAttribute(attrName) ?? '');
+  }
   return element.getAttribute(attrName) ?? '';
 }
 
@@ -144,8 +203,24 @@ function querySingleCompatSelector(scope: ParentNode, part: string): Element[] {
         for (const host of hosts) {
           if (suffix.startsWith('+')) {
             const restSel = suffix.slice(1).trim();
-            if (host.nextElementSibling && (!restSel || host.nextElementSibling.matches(restSel))) {
-              out.push(host.nextElementSibling);
+            const nextEl = host.nextElementSibling;
+            if (!nextEl) continue;
+            if (!restSel) {
+              out.push(nextEl);
+              continue;
+            }
+            const split = /^([^\s>+~]+)([\s\S]*)$/.exec(restSel);
+            const head = split?.[1]?.trim() ?? restSel;
+            const tail = split?.[2]?.trim() ?? '';
+            const headMatched = head
+              ? querySelectorAllCompat(host.parentElement ?? scope, head).includes(nextEl)
+              : true;
+            if (headMatched) {
+              if (!tail) {
+                out.push(nextEl);
+              } else {
+                out.push(...querySelectorAllCompat(nextEl, tail.startsWith('>') ? `:scope ${tail}` : tail));
+              }
             }
           } else {
             const normalizedSuffix = suffix.startsWith('>') ? `:scope ${suffix}` : suffix;
@@ -194,8 +269,23 @@ function querySingleCompatSelector(scope: ParentNode, part: string): Element[] {
     if (rest.startsWith('+')) {
       const sibSel = rest.slice(1).trim();
       const nextEl = el.nextElementSibling;
-      if (nextEl && (!sibSel || querySelectorAllCompat(el.parentElement ?? scope, sibSel).includes(nextEl))) {
+      if (!nextEl) continue;
+      if (!sibSel) {
         out.push(nextEl);
+        continue;
+      }
+      const split = /^([^\s>+~]+)([\s\S]*)$/.exec(sibSel);
+      const head = split?.[1]?.trim() ?? sibSel;
+      const tail = split?.[2]?.trim() ?? '';
+      const headMatched = head
+        ? querySelectorAllCompat(el.parentElement ?? scope, head).includes(nextEl)
+        : true;
+      if (headMatched) {
+        if (!tail) {
+          out.push(nextEl);
+        } else {
+          out.push(...querySelectorAllCompat(nextEl, tail.startsWith('>') ? `:scope ${tail}` : tail));
+        }
       }
     } else {
       const normalizedRest = rest.startsWith('>') ? `:scope ${rest}` : rest;
@@ -230,7 +320,7 @@ function querySelectorAllCompat(scope: ParentNode, selector: string): Element[] 
 
 function findMatchingElements(scope: ParentNode, extractor: FieldExtractor): Element[] {
   if (!extractor.selector) {
-    return scope instanceof Element ? [scope] : [];
+    return isElementNode(scope) ? [scope] : [];
   }
 
   const selectors = Array.isArray(extractor.selector)
@@ -241,7 +331,7 @@ function findMatchingElements(scope: ParentNode, extractor: FieldExtractor): Ele
   for (const sel of selectors) {
     const found =
       sel === 'self'
-        ? scope instanceof Element
+        ? isElementNode(scope)
           ? [scope]
           : []
         : querySelectorAllCompat(scope, sel);
@@ -269,11 +359,7 @@ function findMatchingElements(scope: ParentNode, extractor: FieldExtractor): Ele
 }
 
 function decodeHtmlEntities(value: string): string {
-  if (!value || !value.includes('&')) return value;
-  const doc = parseHtmlDocument('');
-  const textarea = doc.createElement('textarea');
-  textarea.innerHTML = value;
-  return textarea.value;
+  return decodeHtmlEntitiesSafe(value);
 }
 
 function applyPostProcessing(
@@ -330,7 +416,12 @@ function applyPostProcessing(
   if (extractor.absoluteUrl && value) {
     try {
       const originBase = pageUrl || (baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`);
-      value = new URL(value, originBase).toString();
+      const parsed = new URL(value, originBase);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        value = parsed.toString();
+      } else {
+        value = '';
+      }
     } catch {
       // Conserve la valeur brute si l'URL est malformée
     }
@@ -358,7 +449,7 @@ export function extractDomField(
     for (const attrName of attrList) {
       const candidate = readSingleAttribute(el, attrName);
       const cleaned = extractor.trim === false ? candidate : candidate.trim();
-      if (cleaned) return cleaned;
+      if (cleaned && !isLazyPlaceholderDataUrl(cleaned)) return cleaned;
     }
     return '';
   };
@@ -386,12 +477,24 @@ function renderJsonTemplate(
   baseUrl: string,
   mangaUrl?: string,
   vars?: Record<string, string>,
+  rootJson?: unknown,
 ): string {
   return template.replace(/\{\{([^}]+)\}\}/g, (_match, rawKey: string) => {
     const key = rawKey.trim();
+    if (key === '_item') {
+      return item !== null && item !== undefined ? stringifyJsonElement(item) : '';
+    }
     const val = getByDotPath(item, key);
     if (val !== null && val !== undefined) {
       return Array.isArray(val) ? val.map(stringifyJsonElement).join(', ') : String(val);
+    }
+    if (rootJson !== undefined) {
+      const rootVal = getByDotPath(rootJson, key);
+      if (rootVal !== null && rootVal !== undefined) {
+        return Array.isArray(rootVal)
+          ? rootVal.map(stringifyJsonElement).join(', ')
+          : String(rootVal);
+      }
     }
     return interpolateTemplate(`{{${key}}}`, { baseUrl, mangaUrl, vars });
   });
@@ -401,10 +504,57 @@ function stringifyJsonElement(el: unknown): string {
   if (el === null || el === undefined) return '';
   if (typeof el === 'object') {
     const rec = el as Record<string, unknown>;
-    const named = rec.name ?? rec.title ?? rec.tag ?? rec.label;
+    const named = rec.name ?? rec.nom ?? rec.title ?? rec.tag ?? rec.label;
     if (named !== undefined && named !== null) return String(named);
   }
   return String(el);
+}
+
+function normalizeSearchKey(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’]/g, ' ');
+}
+
+function shouldExcludeJsonEntry(
+  entry: unknown,
+  rules: ItemExcludeRule | ItemExcludeRule[] | undefined,
+  nowTs = Date.now(),
+): boolean {
+  if (!rules) return false;
+  const list = Array.isArray(rules) ? rules : [rules];
+  for (const rule of list) {
+    const val = getByDotPath(entry, rule.field);
+    let matched = false;
+    if (rule.truthy && Boolean(val)) {
+      matched = true;
+    } else if (rule.equals !== undefined && val === rule.equals) {
+      matched = true;
+    } else if (rule.gt !== undefined) {
+      const num = typeof val === 'number' ? val : Number(val);
+      if (Number.isFinite(num) && num > rule.gt) matched = true;
+    } else if (rule.futureDate && val !== null && val !== undefined && val !== '') {
+      const parsedTs = parseFlexibleDate(String(val));
+      if (parsedTs !== undefined && parsedTs > nowTs) matched = true;
+    }
+
+    if (!matched) continue;
+
+    if (rule.unlessPastDateField) {
+      const compVal = getByDotPath(entry, rule.unlessPastDateField);
+      if (compVal !== null && compVal !== undefined && compVal !== '') {
+        const compTs = parseFlexibleDate(String(compVal));
+        if (compTs !== undefined && compTs <= nowTs) {
+          continue;
+        }
+      }
+    }
+
+    return true;
+  }
+  return false;
 }
 
 export function extractJsonField(
@@ -413,12 +563,13 @@ export function extractJsonField(
   baseUrl: string,
   vars?: Record<string, string>,
   mangaUrl?: string,
+  rootJson?: unknown,
 ): string {
   if (!extractor) return '';
 
   let raw = '';
   if (extractor.jsonTemplate) {
-    raw = renderJsonTemplate(extractor.jsonTemplate, item, baseUrl, mangaUrl, vars);
+    raw = renderJsonTemplate(extractor.jsonTemplate, item, baseUrl, mangaUrl, vars, rootJson);
   } else {
     const rawPaths =
       extractor.jsonPath ??
@@ -557,13 +708,87 @@ export class UniversalParserEngine {
           ? res.json[0]
           : res.json;
       const rawItems = getByDotPath(jsonRoot, endpoint.itemsPath);
-      const list = Array.isArray(rawItems) ? rawItems : [];
-      for (const entry of list) {
+      let list = Array.isArray(rawItems) ? rawItems : [];
+
+      if (endpoint.excludeIf) {
+        const nowTs = Date.now();
+        list = list.filter((entry) => !shouldExcludeJsonEntry(entry, endpoint.excludeIf, nowTs));
+      }
+
+      if (endpoint.clientFilterFields?.length && vars.query?.trim()) {
+        const words = normalizeSearchKey(vars.query)
+          .split(/\s+/)
+          .filter(Boolean);
+        if (words.length > 0) {
+          list = list.filter((entry) => {
+            const haystack = normalizeSearchKey(
+              endpoint.clientFilterFields!
+                .map((f) => {
+                  const v = getByDotPath(entry, f);
+                  return v === null || v === undefined ? '' : stringifyJsonElement(v);
+                })
+                .join(' '),
+            );
+            return words.every((w) => haystack.includes(w));
+          });
+        }
+      } else if (vars.query?.trim()) {
+        const reqSerialized = JSON.stringify(endpoint.request ?? {});
+        const interpolatesQuery = /\{\{\s*(encoded)?[Qq]uery\s*\}\}/.test(reqSerialized);
+        if (!interpolatesQuery) {
+          const words = normalizeSearchKey(vars.query).split(/\s+/).filter(Boolean);
+          if (words.length > 0) {
+            list = list.filter((entry) => {
+              const titleText = extractJsonField(
+                entry,
+                endpoint.fields.title,
+                source.baseUrl,
+                source.vars,
+              );
+              const haystack = normalizeSearchKey(titleText);
+              return words.every((w) => haystack.includes(w));
+            });
+          }
+        }
+      }
+
+      if (endpoint.clientSort?.length) {
+        const sortRules = endpoint.clientSort;
+        list = [...list].sort((a, b) => {
+          for (const rule of sortRules) {
+            const va = getByDotPath(a, rule.field);
+            const vb = getByDotPath(b, rule.field);
+            const na = typeof va === 'number' ? va : Number(va);
+            const nb = typeof vb === 'number' ? vb : Number(vb);
+            let cmp = 0;
+            if (Number.isFinite(na) && Number.isFinite(nb) && va !== '' && vb !== '' && va !== null && vb !== null) {
+              cmp = na - nb;
+            } else {
+              cmp = String(va ?? '').localeCompare(String(vb ?? ''), 'fr', {
+                sensitivity: 'base',
+              });
+            }
+            if (cmp !== 0) {
+              return rule.direction === 'desc' ? -cmp : cmp;
+            }
+          }
+          return 0;
+        });
+      }
+
+      const totalFiltered = list.length;
+      const pageSize = endpoint.pageSize ?? 36;
+      const pageSlice = endpoint.clientPaginate
+        ? list.slice((page - 1) * pageSize, page * pageSize)
+        : list;
+
+      for (const entry of pageSlice) {
         const title = extractJsonField(entry, endpoint.fields.title, source.baseUrl, source.vars);
         const url = extractJsonField(entry, endpoint.fields.url, source.baseUrl, source.vars);
         if (!title || !url) continue;
-        const coverUrl =
+        const rawCover =
           extractJsonField(entry, endpoint.fields.cover, source.baseUrl, source.vars) || undefined;
+        const coverUrl = upgradeCoverImageUrl(rawCover, { mode: 'catalogue' });
         const latestChapter =
           extractJsonField(entry, endpoint.fields.latestChapter, source.baseUrl, source.vars) ||
           undefined;
@@ -571,7 +796,9 @@ export class UniversalParserEngine {
       }
       return {
         items,
-        hasNextPage: computeJsonHasNextPage(endpoint, jsonRoot, items.length, page),
+        hasNextPage: endpoint.clientPaginate
+          ? totalFiltered > page * pageSize
+          : computeJsonHasNextPage(endpoint, jsonRoot, items.length, page),
       };
     }
 
@@ -582,8 +809,9 @@ export class UniversalParserEngine {
       const title = extractDomField(el, endpoint.fields.title, source.baseUrl, res.finalUrl);
       const url = extractDomField(el, endpoint.fields.url, source.baseUrl, res.finalUrl);
       if (!title || !url) continue;
-      const coverUrl =
+      const rawCover =
         extractDomField(el, endpoint.fields.cover, source.baseUrl, res.finalUrl) || undefined;
+      const coverUrl = upgradeCoverImageUrl(rawCover, { mode: 'catalogue' });
       const latestChapter =
         extractDomField(el, endpoint.fields.latestChapter, source.baseUrl, res.finalUrl) ||
         undefined;
@@ -599,7 +827,21 @@ export class UniversalParserEngine {
       hasNextPage = items.length >= endpoint.pageSize;
     }
 
-    return { items, hasNextPage };
+    let finalItems = items;
+    if (vars.query?.trim() && !endpoint.clientFilterFields?.length) {
+      const reqSerialized = JSON.stringify(endpoint.request ?? {});
+      if (!/\{\{\s*(encoded)?[Qq]uery\s*\}\}/.test(reqSerialized)) {
+        const words = normalizeSearchKey(vars.query).split(/\s+/).filter(Boolean);
+        if (words.length > 0) {
+          finalItems = items.filter((it) => {
+            const haystack = normalizeSearchKey(it.title);
+            return words.every((w) => haystack.includes(w));
+          });
+        }
+      }
+    }
+
+    return { items: finalItems, hasNextPage };
   }
 
   getPopular(source: SourceConfig, page = 1): Promise<ParsedCataloguePage> {
@@ -643,8 +885,10 @@ export class UniversalParserEngine {
       return {
         title: title || 'Untitled',
         url: mangaUrl,
-        coverUrl:
+        coverUrl: upgradeCoverImageUrl(
           extractJsonField(jsonRoot, cfg.fields.cover, source.baseUrl, source.vars) || undefined,
+          { mode: 'detail' },
+        ),
         author:
           extractJsonField(jsonRoot, cfg.fields.author, source.baseUrl, source.vars) || undefined,
         artist:
@@ -679,8 +923,10 @@ export class UniversalParserEngine {
     return {
       title: title || 'Untitled',
       url: res.finalUrl || mangaUrl,
-      coverUrl:
+      coverUrl: upgradeCoverImageUrl(
         extractDomField(doc, cfg.fields.cover, source.baseUrl, res.finalUrl) || undefined,
+        { mode: 'detail' },
+      ),
       author:
         extractDomField(doc, cfg.fields.author, source.baseUrl, res.finalUrl) || undefined,
       artist:
@@ -718,13 +964,16 @@ export class UniversalParserEngine {
     const cfg = source.chapters;
     let items: ParsedChapterItem[] = [];
     let detailsHtml = cachedDetailsHtml;
+    let detailsJson = cachedDetailsJson;
+    const detailsRespType = source.mangaDetails.request.responseType ?? 'html';
+    const isDetailsJson = detailsRespType === 'json' || detailsRespType === 'nextjs-flight';
 
     if (cfg.request) {
       const cfgResponseType = cfg.request.responseType ?? 'html';
       const hasCachedPayload =
         cfgResponseType === 'html'
           ? detailsHtml !== undefined
-          : cachedDetailsJson !== undefined;
+          : detailsJson !== undefined;
       const canReuseDetailsResponse =
         hasCachedPayload &&
         !cfg.extractVarsFromDetails &&
@@ -732,15 +981,38 @@ export class UniversalParserEngine {
       try {
         let effectiveSource = source;
         if (cfg.extractVarsFromDetails && Object.keys(cfg.extractVarsFromDetails).length > 0) {
-          if (!detailsHtml) {
-            detailsHtml = (
-              await fetchSourceResponse(source, source.mangaDetails.request, { mangaUrl })
-            ).text;
-          }
-          const detailsDoc = parseHtmlDocument(detailsHtml);
           const extractedVars: Record<string, string> = {};
-          for (const [varKey, extractor] of Object.entries(cfg.extractVarsFromDetails)) {
-            extractedVars[varKey] = extractDomField(detailsDoc, extractor, source.baseUrl, mangaUrl);
+          if (isDetailsJson) {
+            if (detailsJson === undefined) {
+              const fetched = await fetchSourceResponse(source, source.mangaDetails.request, {
+                mangaUrl,
+              });
+              detailsHtml = fetched.text;
+              detailsJson = fetched.json;
+            }
+            const jsonRoot =
+              detailsRespType === 'nextjs-flight' && Array.isArray(detailsJson)
+                ? detailsJson[0]
+                : detailsJson;
+            for (const [varKey, extractor] of Object.entries(cfg.extractVarsFromDetails)) {
+              extractedVars[varKey] = extractJsonField(
+                jsonRoot,
+                extractor,
+                source.baseUrl,
+                source.vars,
+                mangaUrl,
+              );
+            }
+          } else {
+            if (!detailsHtml) {
+              detailsHtml = (
+                await fetchSourceResponse(source, source.mangaDetails.request, { mangaUrl })
+              ).text;
+            }
+            const detailsDoc = parseHtmlDocument(detailsHtml);
+            for (const [varKey, extractor] of Object.entries(cfg.extractVarsFromDetails)) {
+              extractedVars[varKey] = extractDomField(detailsDoc, extractor, source.baseUrl, mangaUrl);
+            }
           }
           effectiveSource = {
             ...source,
@@ -754,36 +1026,68 @@ export class UniversalParserEngine {
         const res: FetchedResponse = canReuseDetailsResponse
           ? {
               text: detailsHtml ?? '',
-              json: cachedDetailsJson,
+              json: detailsJson,
               finalUrl: mangaUrl,
               status: 200,
             }
           : await fetchSourceResponse(effectiveSource, cfg.request, { mangaUrl });
         items = this.extractChaptersFromResponse(effectiveSource, res, mangaUrl);
       } catch (err) {
-        if (!cfg.fallbackInline || !detailsHtml) {
+        if (!cfg.fallbackInline || err instanceof CloudflareChallengeError) {
           throw err;
         }
       }
     }
 
     if (items.length === 0 && (cfg.fallbackInline || !cfg.request)) {
-      const html =
-        detailsHtml ??
-        (await fetchSourceResponse(source, source.mangaDetails.request, { mangaUrl })).text;
-      items = this.extractChaptersFromHtml(source, html, mangaUrl);
+      if (isDetailsJson) {
+        if (detailsJson === undefined) {
+          const fetched = await fetchSourceResponse(source, source.mangaDetails.request, {
+            mangaUrl,
+          });
+          detailsHtml = fetched.text;
+          detailsJson = fetched.json;
+        }
+        items = this.extractChaptersFromResponse(
+          source,
+          { text: detailsHtml ?? '', json: detailsJson, finalUrl: mangaUrl, status: 200 },
+          mangaUrl,
+          detailsRespType,
+        );
+      } else {
+        const html =
+          detailsHtml ??
+          (await fetchSourceResponse(source, source.mangaDetails.request, { mangaUrl })).text;
+        items = this.extractChaptersFromHtml(source, html, mangaUrl);
+      }
     }
 
-    return cfg.reverseOrder ? [...items].reverse() : items;
+    let ordered = cfg.reverseOrder ? [...items].reverse() : items;
+    if (cfg.sortByNumber === 'desc' || cfg.sortByNumber === 'asc') {
+      const dir = cfg.sortByNumber === 'desc' ? -1 : 1;
+      ordered = [...ordered].sort((a, b) => {
+        const an = a.chapterNumber;
+        const bn = b.chapterNumber;
+        if (an === null && bn === null) return 0;
+        if (an === null) return 1;
+        if (bn === null) return -1;
+        if (an === bn) return 0;
+        return (an - bn) * dir;
+      });
+    } else {
+      ordered = normalizeChaptersDescending(ordered);
+    }
+    return ordered;
   }
 
   private extractChaptersFromResponse(
     source: SourceConfig,
     res: FetchedResponse,
     mangaUrl: string,
+    responseTypeOverride?: ResponseType,
   ): ParsedChapterItem[] {
     const cfg = source.chapters;
-    const responseType = cfg.request?.responseType ?? 'html';
+    const responseType = responseTypeOverride ?? cfg.request?.responseType ?? 'html';
 
     if (responseType === 'json' || responseType === 'nextjs-flight') {
       const flightBase =
@@ -808,7 +1112,9 @@ export class UniversalParserEngine {
       }
       const chapters: ParsedChapterItem[] = [];
       const seenUrls = new Set<string>();
+      const nowTs = Date.now();
       for (const entry of list) {
+        if (shouldExcludeJsonEntry(entry, cfg.excludeIf, nowTs)) continue;
         const title = extractJsonField(
           entry,
           cfg.fields.title,
@@ -832,7 +1138,9 @@ export class UniversalParserEngine {
           source.vars,
         );
         const rawDate = extractJsonField(entry, cfg.fields.date, source.baseUrl, source.vars);
-        const parsedNum = rawNum ? Number.parseFloat(rawNum) : extractChapterNumber(title);
+        const parsedNum = rawNum
+          ? (extractChapterNumber(rawNum) ?? extractChapterNumber(title))
+          : extractChapterNumber(title);
         chapters.push({
           title,
           url,
@@ -871,7 +1179,9 @@ export class UniversalParserEngine {
 
       const rawNum = extractDomField(el, cfg.fields.chapterNumber, source.baseUrl, pageUrl);
       const rawDate = extractDomField(el, cfg.fields.date, source.baseUrl, pageUrl);
-      const parsedNum = rawNum ? Number.parseFloat(rawNum) : extractChapterNumber(title);
+      const parsedNum = rawNum
+        ? (extractChapterNumber(rawNum) ?? extractChapterNumber(title))
+        : extractChapterNumber(title);
 
       chapters.push({
         title,
@@ -909,26 +1219,52 @@ export class UniversalParserEngine {
           chapterUrl,
           vars: source.vars,
         });
-        const matched = candidates.find((entry) => {
+        const extractImagesFromCandidate = (entry: unknown): unknown[] => {
+          if (cfg.findEntry!.parseJsonArrayField) {
+            const encoded = getByDotPath(entry, cfg.findEntry!.parseJsonArrayField);
+            if (typeof encoded === 'string') {
+              try {
+                const parsed = JSON.parse(encoded);
+                return Array.isArray(parsed) ? parsed : [];
+              } catch {
+                return [];
+              }
+            }
+            return [];
+          }
+          if (cfg.findEntry!.itemsArrayField) {
+            const arr = getByDotPath(entry, cfg.findEntry!.itemsArrayField);
+            return Array.isArray(arr) ? arr : [];
+          }
+          return [];
+        };
+
+        const matchingCandidates = candidates.filter((entry) => {
           const v = getByDotPath(entry, cfg.findEntry!.matchField);
           return v !== undefined && v !== null && String(v) === targetMatch;
         });
-        if (!matched) return [];
+        if (matchingCandidates.length === 0) return [];
 
         let rawImages: unknown[] = [];
-        if (cfg.findEntry.parseJsonArrayField) {
-          const encoded = getByDotPath(matched, cfg.findEntry.parseJsonArrayField);
-          if (typeof encoded === 'string') {
-            try {
-              const parsed = JSON.parse(encoded);
-              if (Array.isArray(parsed)) rawImages = parsed;
-            } catch {
-              rawImages = [];
-            }
+        for (const candidate of matchingCandidates) {
+          const extracted = extractImagesFromCandidate(candidate);
+          if (extracted.length > 0) {
+            rawImages = extracted;
+            break;
           }
-        } else if (cfg.findEntry.itemsArrayField) {
-          const arr = getByDotPath(matched, cfg.findEntry.itemsArrayField);
-          if (Array.isArray(arr)) rawImages = arr;
+        }
+        if (rawImages.length === 0) {
+          rawImages = extractImagesFromCandidate(matchingCandidates[0]);
+        }
+
+        if (cfg.sortByField && rawImages.length > 1) {
+          const field = cfg.sortByField;
+          rawImages = [...rawImages].sort((a, b) => {
+            const na = Number(getByDotPath(a, field));
+            const nb = Number(getByDotPath(b, field));
+            if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+            return 0;
+          });
         }
 
         const extractor = cfg.imageUrl ?? { jsonPath: '', absoluteUrl: true };
@@ -946,10 +1282,26 @@ export class UniversalParserEngine {
           ? res.json[0]
           : res.json;
       const rawList = getByDotPath(flightBase, cfg.itemsPath);
-      const list = Array.isArray(rawList) ? rawList : [];
+      let list = Array.isArray(rawList) ? rawList : [];
+      if (cfg.sortByField && list.length > 1) {
+        const field = cfg.sortByField;
+        list = [...list].sort((a, b) => {
+          const na = Number(getByDotPath(a, field));
+          const nb = Number(getByDotPath(b, field));
+          if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+          return 0;
+        });
+      }
       const pages: ParsedPageItem[] = [];
       for (const entry of list) {
-        const url = extractJsonField(entry, cfg.imageUrl, source.baseUrl, source.vars);
+        const url = extractJsonField(
+          entry,
+          cfg.imageUrl,
+          source.baseUrl,
+          source.vars,
+          undefined,
+          flightBase,
+        );
         if (url) {
           pages.push({ index: pages.length, imageUrl: url });
         }

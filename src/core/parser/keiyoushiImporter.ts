@@ -119,6 +119,13 @@ export function parseKeiyoushiRepoUrl(
   // Évite d'intercepter un lien direct vers un manifeste JSON hébergé sur GitHub
   if (joinedLower.endsWith('.json')) return null;
 
+  // Exclude KumoYomi's own JSON repository from Keiyoushi auto-detection unless a /tree/<branch>/src/<lang> path is explicit
+  const isKumoYomiRepo =
+    owner.toLowerCase() === 'kumoyomi-sources' || owner.toLowerCase() === 'kumoyomi';
+  if (isKumoYomiRepo && !/\/tree\/[^/]+\/src\/[a-z-]+/i.test(joinedLower)) {
+    return null;
+  }
+
   const looksLikeKeiyoushi =
     owner.toLowerCase() === 'keiyoushi' ||
     /extensions?-source|tachiyomi|mihon/i.test(repo) ||
@@ -243,10 +250,15 @@ export function parseKeiyoushiGradleBuild(
 function classifyStaticCompatibility(
   meta: KeiyoushiSourceMetadata,
 ): { compatible: boolean; compatReason: KeiyoushiCompatReason } {
+  if (FRENCH_CUSTOM_RECIPES[meta.slug]) {
+    return { compatible: true, compatReason: 'supported_recipe' };
+  }
+
+  if (meta.theme && SUPPORTED_THEME_IDS.has(meta.theme)) {
+    return { compatible: true, compatReason: 'supported_theme' };
+  }
+
   if (meta.theme) {
-    if (SUPPORTED_THEME_IDS.has(meta.theme)) {
-      return { compatible: true, compatReason: 'supported_theme' };
-    }
     const mappedIncompatible = INCOMPATIBLE_THEME_REASON_MAP[meta.theme];
     return {
       compatible: false,
@@ -254,15 +266,92 @@ function classifyStaticCompatibility(
     };
   }
 
-  if (FRENCH_CUSTOM_RECIPES[meta.slug]) {
-    return { compatible: true, compatReason: 'supported_recipe' };
-  }
-
   return { compatible: false, compatReason: 'incompatible_custom' };
+}
+
+interface GitHubWebTreeItem {
+  name?: string;
+  path?: string;
+  contentType?: string;
+}
+
+interface GitHubWebTreeResponse {
+  payload?: {
+    codeViewTreeRoute?: {
+      refInfo?: { name?: string };
+      tree?: { items?: GitHubWebTreeItem[] };
+    };
+    tree?: { items?: GitHubWebTreeItem[] };
+  };
+}
+
+async function listGitHubDirectoryViaWeb(
+  owner: string,
+  repo: string,
+  branch: string,
+  dirPath: string,
+): Promise<{ items: GitHubContentItem[]; resolvedBranch?: string } | null> {
+  const cleanPath = dirPath.replace(/^\/+|\/+$/g, '');
+  const encodedPath = cleanPath
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  const webUrl = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree/${encodeURIComponent(branch)}/${encodedPath}`;
+  try {
+    const res = await fetch(webUrl, {
+      credentials: 'omit',
+      headers: {
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return null;
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (!contentType.includes('json')) return null;
+    const data = (await res.json()) as GitHubWebTreeResponse;
+    const rawItems =
+      data.payload?.codeViewTreeRoute?.tree?.items ?? data.payload?.tree?.items;
+    if (!Array.isArray(rawItems)) return null;
+    const items: GitHubContentItem[] = rawItems
+      .filter((i): i is Required<Pick<GitHubWebTreeItem, 'name' | 'path'>> & GitHubWebTreeItem =>
+        Boolean(i?.name && i?.path),
+      )
+      .map((i) => ({
+        name: i.name,
+        path: i.path,
+        type: i.contentType === 'directory' ? 'dir' : 'file',
+        download_url:
+          i.contentType === 'directory'
+            ? null
+            : `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${i.path}`,
+      }));
+    return {
+      items,
+      resolvedBranch: data.payload?.codeViewTreeRoute?.refInfo?.name,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function listGitHubDirectory(
+  owner: string,
+  repo: string,
+  branch: string,
+  dirPath: string,
+): Promise<GitHubContentItem[]> {
+  // Primary: github.com web tree JSON (no 60 req/hr unauthenticated API rate limit)
+  const webResult = await listGitHubDirectoryViaWeb(owner, repo, branch, dirPath);
+  if (webResult) {
+    return webResult.items;
+  }
+  // Fallback: GitHub REST API
+  const contentsUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${dirPath}?ref=${encodeURIComponent(branch)}`;
+  return fetchJsonGitHub<GitHubContentItem[]>(contentsUrl);
 }
 
 async function fetchJsonGitHub<T>(url: string): Promise<T> {
   const res = await fetch(url, {
+    credentials: 'omit',
     headers: {
       Accept: 'application/vnd.github+json',
     },
@@ -280,7 +369,7 @@ async function fetchJsonGitHub<T>(url: string): Promise<T> {
 
 async function fetchTextRaw(url: string): Promise<string | null> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { credentials: 'omit' });
     if (!res.ok) return null;
     return await res.text();
   } catch {
@@ -288,19 +377,44 @@ async function fetchTextRaw(url: string): Promise<string | null> {
   }
 }
 
-async function resolveGitHubBranch(target: KeiyoushiRepoTarget): Promise<string> {
-  if (target.branch) return target.branch;
+async function resolveGitHubBranchAndList(
+  target: KeiyoushiRepoTarget,
+): Promise<{ branch: string; items: GitHubContentItem[] }> {
+  if (target.branch) {
+    const items = await listGitHubDirectory(
+      target.owner,
+      target.repo,
+      target.branch,
+      target.langPath,
+    );
+    return { branch: target.branch, items };
+  }
+
+  for (const candidate of ['main', 'master']) {
+    const webRes = await listGitHubDirectoryViaWeb(
+      target.owner,
+      target.repo,
+      candidate,
+      target.langPath,
+    );
+    if (webRes) {
+      return { branch: webRes.resolvedBranch?.trim() || candidate, items: webRes.items };
+    }
+  }
+
+  let branch = 'main';
   try {
     const info = await fetchJsonGitHub<{ default_branch?: string }>(
       `https://api.github.com/repos/${target.owner}/${target.repo}`,
     );
     if (info.default_branch?.trim()) {
-      return info.default_branch.trim();
+      branch = info.default_branch.trim();
     }
   } catch {
     // Repli sur "main" si l'endpoint méta est limité ou indisponible
   }
-  return 'main';
+  const items = await listGitHubDirectory(target.owner, target.repo, branch, target.langPath);
+  return { branch, items };
 }
 
 async function runWithConcurrency<T, R>(
@@ -326,6 +440,119 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
+export interface InstalledSourceLike {
+  id: string;
+  name: string;
+  lang: string;
+  baseUrl: string;
+}
+
+export interface CatalogEntryMatchLike {
+  id: string;
+  slug: string;
+  name: string;
+  lang: string;
+  baseUrl: string;
+}
+
+const SHARED_AGGREGATOR_HOSTS = new Set([
+  'mangadex.org',
+  'api.mangadex.org',
+  'comick.io',
+  'batotoo.com',
+  'bato.to',
+]);
+
+function normalizeSourceKey(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stripLangDelimiterSuffix(idOrSlug: string, lang: string): string {
+  let clean = idOrSlug.trim().toLowerCase().replace(/^keiyoushi[-_]/, '');
+  const cleanLang = lang.trim().toLowerCase();
+  if (cleanLang) {
+    clean = clean.replace(new RegExp(`[-_]${escapeRegExp(cleanLang)}$`), '');
+  }
+  return normalizeSourceKey(clean);
+}
+
+function normalizeHostKey(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    return host || null;
+  } catch {
+    return null;
+  }
+}
+
+export function createInstalledSourceMatcher(
+  installedSources: InstalledSourceLike[],
+): (entry: CatalogEntryMatchLike) => boolean {
+  const exactIds = new Set<string>();
+  const langBaseIds = new Set<string>();
+  const langNames = new Set<string>();
+  const langHosts = new Set<string>();
+
+  for (const src of installedSources) {
+    const id = src.id.trim().toLowerCase();
+    const lang = src.lang.trim().toLowerCase();
+    if (id) exactIds.add(id);
+
+    const baseId = stripLangDelimiterSuffix(id, lang);
+    if (baseId) langBaseIds.add(`${lang}::${baseId}`);
+
+    const nameKey = normalizeSourceKey(src.name);
+    if (nameKey) langNames.add(`${lang}::${nameKey}`);
+
+    const host = normalizeHostKey(src.baseUrl);
+    if (host && !SHARED_AGGREGATOR_HOSTS.has(host)) {
+      langHosts.add(`${lang}::${host}`);
+    }
+  }
+
+  return (entry: CatalogEntryMatchLike): boolean => {
+    const entryId = entry.id.trim().toLowerCase();
+    const entryLang = entry.lang.trim().toLowerCase();
+    if (entryId && exactIds.has(entryId)) return true;
+
+    const entryBaseId = stripLangDelimiterSuffix(entry.id, entryLang);
+    if (entryBaseId && langBaseIds.has(`${entryLang}::${entryBaseId}`)) return true;
+
+    const entryBaseSlug = stripLangDelimiterSuffix(entry.slug, entryLang);
+    if (entryBaseSlug && langBaseIds.has(`${entryLang}::${entryBaseSlug}`)) return true;
+
+    const entryNameKey = normalizeSourceKey(entry.name);
+    if (entryNameKey && langNames.has(`${entryLang}::${entryNameKey}`)) return true;
+
+    const entryHost = normalizeHostKey(entry.baseUrl);
+    if (
+      entryHost &&
+      !SHARED_AGGREGATOR_HOSTS.has(entryHost) &&
+      langHosts.has(`${entryLang}::${entryHost}`)
+    ) {
+      return true;
+    }
+
+    return false;
+  };
+}
+
+export function isCatalogSourceAlreadyInstalled(
+  entry: CatalogEntryMatchLike,
+  installedSources: InstalledSourceLike[],
+): boolean {
+  return createInstalledSourceMatcher(installedSources)(entry);
+}
+
 /**
  * Récupère la liste des extensions d'un dossier langue (`src/fr`, `src/en`, `src/all`, etc.) d'un dépôt Keiyoushi.
  */
@@ -339,19 +566,14 @@ export async function scanKeiyoushiCatalog(
     throw new Error('URL GitHub Keiyoushi invalide.');
   }
 
-  const branch = await resolveGitHubBranch(parsed);
-  const contentsUrl = `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/contents/${parsed.langPath}?ref=${encodeURIComponent(branch)}`;
-  const items = await fetchJsonGitHub<GitHubContentItem[]>(contentsUrl);
+  const { branch, items } = await resolveGitHubBranchAndList(parsed);
 
   const dirs = items
     .filter((item) => item.type === 'dir' && !item.name.startsWith('.'))
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 
   const existingSources = await db.sources.toArray();
-  const existingIds = new Set(existingSources.map((s) => s.id));
-  const existingBaseUrls = new Set(
-    existingSources.map((s) => s.baseUrl.replace(/\/+$/, '').toLowerCase()),
-  );
+  const isAlreadyInstalled = createInstalledSourceMatcher(existingSources);
 
   let doneCount = 0;
   onProgress?.(0, dirs.length);
@@ -372,9 +594,7 @@ export async function scanKeiyoushiCatalog(
     if (!meta) return null;
 
     const compat = classifyStaticCompatibility(meta);
-    const alreadyInstalled =
-      existingIds.has(meta.id) ||
-      existingBaseUrls.has(meta.baseUrl.replace(/\/+$/, '').toLowerCase());
+    const alreadyInstalled = isAlreadyInstalled(meta);
 
     const iconUrl = `https://raw.githubusercontent.com/${parsed.owner}/${parsed.repo}/${encodeURIComponent(branch)}/${parsed.langPath}/${encodeURIComponent(dir.name)}/res/mipmap-xxxhdpi/ic_launcher.png`;
 
@@ -445,13 +665,10 @@ async function fetchKotlinFilesForExtension(
   slug: string,
 ): Promise<string> {
   const pkgPath = `${target.langPath}/${slug}/src/eu/kanade/tachiyomi/extension/${target.langCode}/${slug}`;
-  const apiBase = `https://api.github.com/repos/${target.owner}/${target.repo}/contents`;
 
   const tryFetchDir = async (dirPath: string): Promise<GitHubContentItem[] | null> => {
     try {
-      return await fetchJsonGitHub<GitHubContentItem[]>(
-        `${apiBase}/${dirPath}?ref=${encodeURIComponent(branch)}`,
-      );
+      return await listGitHubDirectory(target.owner, target.repo, branch, dirPath);
     } catch {
       return null;
     }
@@ -498,9 +715,10 @@ export async function importSelectedKeiyoushiSources(
   scan: KeiyoushiCatalogScanResult,
   selectedSlugs: string[],
   onProgress?: (done: number, total: number) => void,
+  options?: { skipAlreadyInstalled?: boolean },
 ): Promise<KeiyoushiImportResult> {
   const chosenSet = new Set(selectedSlugs);
-  const chosenEntries = scan.entries.filter((e) => chosenSet.has(e.slug));
+  let chosenEntries = scan.entries.filter((e) => chosenSet.has(e.slug));
   if (chosenEntries.length === 0) {
     throw new Error('Aucune extension sélectionnée.');
   }
@@ -515,6 +733,25 @@ export async function importSelectedKeiyoushiSources(
   }
 
   const existingSources = await db.sources.toArray();
+  if (options?.skipAlreadyInstalled) {
+    const isAlreadyInstalled = createInstalledSourceMatcher(existingSources);
+    chosenEntries = chosenEntries.filter((e) => !isAlreadyInstalled(e));
+    if (chosenEntries.length === 0) {
+      const existingRepo = await db.repositories.get(scan.target.repoId);
+      return {
+        repo: existingRepo ?? {
+          id: scan.target.repoId,
+          name: scan.repoDisplayName,
+          url: scan.target.canonicalRepoUrl,
+          description: '',
+          version: scan.branch,
+          lastFetchedAt: Date.now(),
+        },
+        installedCount: 0,
+        skipped: [],
+      };
+    }
+  }
   const existingEnabledById = new Map(existingSources.map((s) => [s.id, s.enabled]));
   const existingFavoriteById = new Map(existingSources.map((s) => [s.id, Boolean(s.favorite)]));
 
@@ -541,7 +778,19 @@ export async function importSelectedKeiyoushiSources(
 
       let rawConfig: RawSourceConfig | undefined;
 
-      if (entry.theme && SUPPORTED_THEME_IDS.has(entry.theme)) {
+      if (FRENCH_CUSTOM_RECIPES[entry.slug]) {
+        const needsKtFetch =
+          entry.slug === 'mangamoins' || entry.slug === 'scanhentaimenu';
+        const ktContent = needsKtFetch
+          ? await fetchKotlinFilesForExtension(scan.target, scan.branch, entry.slug)
+          : '';
+        const compiled = compileFrenchKotlinSource(meta, ktContent);
+        if (!compiled.compatible || !compiled.config) {
+          skipped.push({ name: entry.name, reason: compiled.reason });
+          return;
+        }
+        rawConfig = compiled.config;
+      } else if (entry.theme && SUPPORTED_THEME_IDS.has(entry.theme)) {
         const ktContent = await fetchKotlinFilesForExtension(
           scan.target,
           scan.branch,
@@ -558,13 +807,11 @@ export async function importSelectedKeiyoushiSources(
           });
         }
       } else if (!entry.theme) {
-        const needsKtFetch =
-          entry.slug === 'mangamoins' ||
-          entry.slug === 'scanhentaimenu' ||
-          !FRENCH_CUSTOM_RECIPES[entry.slug];
-        const ktContent = needsKtFetch
-          ? await fetchKotlinFilesForExtension(scan.target, scan.branch, entry.slug)
-          : '';
+        const ktContent = await fetchKotlinFilesForExtension(
+          scan.target,
+          scan.branch,
+          entry.slug,
+        );
         const compiled = compileFrenchKotlinSource(meta, ktContent);
         if (!compiled.compatible || !compiled.config) {
           skipped.push({ name: entry.name, reason: compiled.reason });

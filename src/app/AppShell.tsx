@@ -15,18 +15,39 @@ import {
 import { type ReactNode, useEffect, useState } from 'react';
 import { type AppRoute, buildHashUrl, navigate } from '@/src/app/router';
 import { CustomSelect } from '@/src/components/CustomSelect';
-import { db } from '@/src/core/db/db';
+import { db, getOrCreateSettings } from '@/src/core/db/db';
 import {
   checkGlobalOriginPermission,
   isExtensionContext,
+  onHostPermissionsChanged,
   requestGlobalOriginPermission,
 } from '@/src/core/extension/browserBridge';
 import { LOCALE_OPTIONS, useTranslation } from '@/src/core/i18n';
-import { syncAllSourceRulesToBackground } from '@/src/core/parser/repositoryService';
+import {
+  migrateLegacyInstalledSources,
+  syncAllSourceRulesToBackground,
+} from '@/src/core/parser/repositoryService';
 import { applyThemeToDocument } from '@/src/core/theme/theme';
 import type { AppLocale } from '@/src/core/types/manga';
 
 const SIDEBAR_COLLAPSE_KEY = 'kumoyomi:sidebar_collapsed';
+
+function KumoLogoMark({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 64 48"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M17.5 40h30.2c6.8 0 12.3-5.2 12.3-11.6 0-5.8-4.4-10.6-10.2-11.5C48.1 9.5 41.3 4 33 4c-7.6 0-14 4.8-16.2 11.4-.4 0-.8-.1-1.3-.1C9.1 15.3 4 20.8 4 27.6 4 34.5 10 40 17.5 40Z"
+        fill="var(--ky-text-heading)"
+      />
+      <rect x="26" y="20" width="12" height="16" rx="2.6" fill="#e11d48" />
+    </svg>
+  );
+}
 
 function readExtensionVersion(): string {
   try {
@@ -37,10 +58,10 @@ function readExtensionVersion(): string {
     return (
       g.browser?.runtime?.getManifest?.().version ??
       g.chrome?.runtime?.getManifest?.().version ??
-      '0.4.2'
+      '0.5.0'
     );
   } catch {
-    return '0.4.2';
+    return '0.5.0';
   }
 }
 
@@ -70,13 +91,22 @@ export function AppShell({ route, children }: AppShellProps) {
   const [hasGlobalPerm, setHasGlobalPerm] = useState(true);
 
   useEffect(() => {
+    void migrateLegacyInstalledSources().catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (!isExtensionContext()) return;
     let active = true;
-    void checkGlobalOriginPermission().then((ok) => {
-      if (active) setHasGlobalPerm(ok);
-    });
+    const check = () => {
+      void checkGlobalOriginPermission().then((ok) => {
+        if (active) setHasGlobalPerm(ok);
+      });
+    };
+    check();
+    const unsub = onHostPermissionsChanged(check);
     return () => {
       active = false;
+      unsub();
     };
   }, []);
 
@@ -98,11 +128,16 @@ export function AppShell({ route, children }: AppShellProps) {
 
   useEffect(() => {
     if (!settings) return;
-    applyThemeToDocument(settings.themeMode ?? 'midnight', settings.accentColor ?? 'aurora');
-  }, [settings?.themeMode, settings?.accentColor]);
+    applyThemeToDocument(
+      settings.themeMode ?? 'midnight',
+      settings.accentColor ?? 'aurora',
+      settings.customAccentHex,
+    );
+  }, [settings?.themeMode, settings?.accentColor, settings?.customAccentHex]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (route.name === 'reader') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         navigate({ name: 'explore' });
@@ -114,7 +149,26 @@ export function AppShell({ route, children }: AppShellProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [route.name]);
+
+  const bgEvent = settings?.lastBackgroundUpdateEvent;
+  const showBgToast = Boolean(
+    bgEvent &&
+      (!bgEvent.dismissedAt || bgEvent.dismissedAt < bgEvent.timestamp) &&
+      (bgEvent.newChaptersCount > 0 || bgEvent.cfBlockedSourceIds.length > 0),
+  );
+
+  const dismissBgToast = async () => {
+    const current = await getOrCreateSettings();
+    if (!current.lastBackgroundUpdateEvent) return;
+    await db.settings.put({
+      ...current,
+      lastBackgroundUpdateEvent: {
+        ...current.lastBackgroundUpdateEvent,
+        dismissedAt: Date.now(),
+      },
+    });
+  };
 
   if (route.name === 'reader') {
     return (
@@ -137,17 +191,17 @@ export function AppShell({ route, children }: AppShellProps) {
       href: buildHashUrl({ name: 'library' }),
     },
     {
+      key: 'explore',
+      label: t('nav.explore'),
+      icon: Compass,
+      href: buildHashUrl({ name: 'explore' }),
+    },
+    {
       key: 'updates',
       label: t('nav.updates'),
       icon: Bell,
       badge: newChaptersCount > 0 ? newChaptersCount : undefined,
       href: buildHashUrl({ name: 'updates' }),
-    },
-    {
-      key: 'explore',
-      label: t('nav.explore'),
-      icon: Compass,
-      href: buildHashUrl({ name: 'explore' }),
     },
     {
       key: 'sources',
@@ -166,180 +220,220 @@ export function AppShell({ route, children }: AppShellProps) {
 
   const extVersion = readExtensionVersion();
 
-  const sidebarContent = (isMobileDrawer: boolean) => (
-    <>
-      <div
-        className={`flex items-center justify-between border-b border-[var(--ky-border)] ${
-          collapsed && !isMobileDrawer ? 'px-3 py-4' : 'px-5 py-5'
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <img
-            src="/icon/48.png"
-            alt="KumoYomi"
-            className="h-9 w-9 shrink-0 rounded-xl shadow-lg shadow-indigo-950/40 ring-1 ring-white/10"
-          />
-          {(!collapsed || isMobileDrawer) && (
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="ky-heading text-base font-bold tracking-tight">KumoYomi</span>
-                <span className="ky-pill-active rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
-                  {t('shell.localBadge')}
-                </span>
-              </div>
-              <p className="ky-soft truncate text-xs">{t('shell.subtitle')}</p>
+  const sidebarContent = (isMobileDrawer: boolean) => {
+    const isRail = collapsed && !isMobileDrawer;
+
+    return (
+      <>
+        {isRail ? (
+          <div className="flex flex-col items-center gap-2 border-b border-[var(--ky-border)] px-2 py-3">
+            <KumoLogoMark className="h-7 w-9 shrink-0" />
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title={t('shell.expandSidebar')}
+              aria-label={t('shell.expandSidebar')}
+              className="ky-muted inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]"
+            >
+              <PanelLeftOpen className="h-4 w-4 stroke-[1.75]" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--ky-border)] px-4 py-3.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <KumoLogoMark className="h-6 w-8 shrink-0" />
+              <span className="ky-heading truncate text-[16px] font-semibold leading-tight tracking-tight">
+                KumoYomi
+              </span>
             </div>
+
+            {isMobileDrawer ? (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="ky-muted inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]"
+                aria-label={t('shell.closeMenu')}
+              >
+                <X className="h-4 w-4 stroke-[1.75]" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                title={t('shell.collapseSidebar')}
+                aria-label={t('shell.collapseSidebar')}
+                className="ky-muted hidden h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)] lg:inline-flex"
+              >
+                <PanelLeftClose className="h-4 w-4 stroke-[1.75]" />
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className={isRail ? 'px-2 pt-3' : 'px-3 pt-3'}>
+          {isRail ? (
+            <button
+              type="button"
+              onClick={() => {
+                navigate({ name: 'explore' });
+                requestAnimationFrame(() => {
+                  document.getElementById('global-search-input')?.focus();
+                });
+              }}
+              title={t('shell.searchTooltip')}
+              aria-label={t('shell.searchTooltip')}
+              className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[var(--ky-surface-2)] text-[var(--ky-text-muted)] transition-all duration-200 hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]"
+            >
+              <Search className="h-[18px] w-[18px] stroke-[1.75]" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                navigate({ name: 'explore' });
+                requestAnimationFrame(() => {
+                  document.getElementById('global-search-input')?.focus();
+                });
+              }}
+              title={t('shell.searchTooltip')}
+              className="flex h-9 w-full items-center justify-between gap-2 rounded-full bg-[var(--ky-surface-2)] px-3.5 text-xs text-[var(--ky-text-muted)] transition-all duration-200 hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Search className="h-4 w-4 shrink-0 stroke-[1.75]" />
+                <span className="truncate">{t('shell.searchPlaceholder')}</span>
+              </span>
+              <kbd className="ky-badge shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[10px] font-medium leading-none">
+                Ctrl K
+              </kbd>
+            </button>
           )}
         </div>
 
-        {isMobileDrawer ? (
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="ky-muted rounded-lg p-1.5 hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]"
-            aria-label={t('shell.closeMenu')}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={toggleCollapsed}
-            title={collapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
-            className="ky-soft hidden rounded-lg p-1.5 transition hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)] lg:inline-flex"
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
-            )}
-          </button>
-        )}
-      </div>
-
-      <div className={collapsed && !isMobileDrawer ? 'px-2.5 pt-4' : 'px-4 pt-4'}>
-        <button
-          type="button"
-          onClick={() => {
-            navigate({ name: 'explore' });
-            requestAnimationFrame(() => {
-              document.getElementById('global-search-input')?.focus();
-            });
-          }}
-          title={t('shell.searchTooltip')}
-          className={`flex w-full items-center rounded-xl border border-[var(--ky-border)] bg-[var(--ky-surface-2)] py-2 text-xs text-[var(--ky-text-muted)] transition hover:border-[var(--ky-border-strong)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)] ${
-            collapsed && !isMobileDrawer ? 'justify-center px-2' : 'justify-between px-3'
-          }`}
+        <nav
+          className={
+            isRail
+              ? 'flex flex-1 flex-col items-center space-y-1.5 px-2 py-3'
+              : 'flex-1 space-y-1 px-3 py-3'
+          }
         >
-          <span className="flex items-center gap-2">
-            <Search className="h-3.5 w-3.5 text-[var(--ky-accent-text)]" />
-            {(!collapsed || isMobileDrawer) && t('shell.searchPlaceholder')}
-          </span>
-          {(!collapsed || isMobileDrawer) && (
-            <kbd className="rounded border border-[var(--ky-border)] bg-[var(--ky-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ky-text-muted)]">
-              Ctrl K
-            </kbd>
-          )}
-        </button>
-      </div>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = route.name === item.key;
 
-      <nav className={`flex-1 space-y-1 py-4 ${collapsed && !isMobileDrawer ? 'px-2' : 'px-3'}`}>
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = route.name === item.key;
-          return (
-            <a
-              key={item.key}
-              href={item.href}
-              title={collapsed && !isMobileDrawer ? item.label : undefined}
-              className={`group flex items-center rounded-xl py-2.5 text-sm font-medium transition ${
-                collapsed && !isMobileDrawer ? 'justify-center px-2' : 'justify-between px-3'
-              } ${
-                isActive
-                  ? 'ky-pill-active font-semibold'
-                  : 'text-[var(--ky-text-muted)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
-              }`}
-            >
-              <span className="flex items-center gap-3">
-                <Icon
-                  className={`h-4 w-4 shrink-0 ${
+            if (isRail) {
+              return (
+                <a
+                  key={item.key}
+                  href={item.href}
+                  title={item.label}
+                  aria-label={item.label}
+                  className={`relative flex h-10 w-10 items-center justify-center rounded-full transition-all duration-200 ${
                     isActive
-                      ? 'text-[var(--ky-accent-text)]'
-                      : 'text-[var(--ky-text-soft)] group-hover:text-[var(--ky-text)]'
-                  }`}
-                />
-                {(!collapsed || isMobileDrawer) && item.label}
-              </span>
-              {(!collapsed || isMobileDrawer) && item.badge !== undefined && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
-                    item.key === 'updates'
-                      ? 'ky-accent-badge'
-                      : isActive
-                        ? 'bg-[var(--ky-accent-soft)] text-[var(--ky-accent-text)]'
-                        : 'bg-[var(--ky-surface-2)] text-[var(--ky-text-muted)]'
+                      ? 'ky-pill-active'
+                      : 'text-[var(--ky-text-muted)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
                   }`}
                 >
-                  {item.badge}
-                </span>
-              )}
-            </a>
-          );
-        })}
-      </nav>
+                  <Icon className="h-[18px] w-[18px] stroke-[1.75]" />
+                  {item.badge !== undefined && (
+                    <span
+                      className={`absolute -right-1 -top-1 min-w-[16px] rounded-full px-1 text-center font-mono text-[9px] font-semibold leading-4 tabular-nums ring-2 ring-[var(--ky-sidebar)] ${
+                        item.key === 'updates' ? 'ky-accent-badge' : 'ky-badge'
+                      }`}
+                    >
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                </a>
+              );
+            }
 
-      {(!collapsed || isMobileDrawer) && (
-        <div className="space-y-2 border-t border-[var(--ky-border)] p-4 text-xs text-[var(--ky-text-muted)]">
-          <div className="flex items-center justify-between">
-            <span>{t('shell.activeSources')}</span>
-            <span className="font-semibold text-sky-400">{enabledSourcesCount}</span>
+            return (
+              <a
+                key={item.key}
+                href={item.href}
+                className={`flex h-9 items-center justify-between gap-2 rounded-full px-3.5 text-[13px] font-medium transition-all duration-200 ${
+                  isActive
+                    ? 'ky-pill-active'
+                    : 'text-[var(--ky-text-muted)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <Icon className="h-4 w-4 shrink-0 stroke-[1.75]" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.badge !== undefined && (
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums ${
+                      item.key === 'updates' ? 'ky-accent-badge' : 'ky-badge'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </a>
+            );
+          })}
+        </nav>
+
+        {isRail ? (
+          <div className="ky-soft border-t border-[var(--ky-border)] py-3 text-center font-mono text-[10px]">
+            v{extVersion}
           </div>
-          <div className="flex items-center justify-between">
-            <span>{t('shell.lastCheck')}</span>
-            <span>
-              {settings?.lastGlobalUpdateCheck
-                ? formatTime(settings.lastGlobalUpdateCheck)
-                : t('shell.never')}
-            </span>
+        ) : (
+          <div className="space-y-2 border-t border-[var(--ky-border)] px-4 py-3 text-xs text-[var(--ky-text-muted)]">
+            <div className="flex items-center justify-between">
+              <span>{t('shell.activeSources')}</span>
+              <span className="ky-heading font-mono font-semibold tabular-nums">
+                {enabledSourcesCount}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>{t('shell.lastCheck')}</span>
+              <span className="tabular-nums">
+                {settings?.lastGlobalUpdateCheck
+                  ? formatTime(settings.lastGlobalUpdateCheck)
+                  : t('shell.never')}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <span>{t('shell.languageLabel')}</span>
+              <CustomSelect
+                ariaLabel={t('settings.languageLabel')}
+                size="xs"
+                align="right"
+                value={locale}
+                options={LOCALE_OPTIONS.map((opt) => ({
+                  value: opt.value as AppLocale,
+                  label: opt.nativeLabel,
+                }))}
+                onChange={(val) => void setLocale(val)}
+              />
+            </div>
+            <div className="flex items-center justify-between">
+              <span>{t('shell.version')}</span>
+              <span className="ky-soft font-mono text-[11px]">v{extVersion}</span>
+            </div>
           </div>
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <span>{t('shell.languageLabel')}</span>
-            <CustomSelect
-              ariaLabel={t('settings.languageLabel')}
-              size="xs"
-              align="right"
-              value={locale}
-              options={LOCALE_OPTIONS.map((opt) => ({
-                value: opt.value as AppLocale,
-                label: opt.nativeLabel,
-              }))}
-              onChange={(val) => void setLocale(val)}
-            />
-          </div>
-          <div className="flex items-center justify-between">
-            <span>{t('shell.version')}</span>
-            <span className="font-mono text-[11px] text-[var(--ky-text-soft)]">v{extVersion}</span>
-          </div>
-        </div>
-      )}
-    </>
-  );
+        )}
+      </>
+    );
+  };
 
   return (
     <div className="ky-app-shell flex min-h-dvh flex-col lg:flex-row">
       {/* En-tête mobile / fenêtre étroite */}
-      <header className="ky-sidebar sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-3.5 py-2.5 backdrop-blur-md lg:hidden">
+      <header className="ky-sidebar sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-4 py-2.5 lg:hidden">
         <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="ky-btn-secondary rounded-xl p-2"
+            className="ky-btn-secondary rounded-full p-2"
             aria-label={t('shell.openMenu')}
           >
-            <Menu className="h-4 w-4" />
+            <Menu className="h-4 w-4 stroke-[1.75]" />
           </button>
-          <img src="/icon/32.png" alt="KumoYomi" className="h-6 w-6 rounded-lg" />
-          <span className="ky-heading truncate text-sm font-bold">KumoYomi</span>
+          <KumoLogoMark className="h-5 w-7 shrink-0" />
+          <span className="ky-heading truncate text-sm font-semibold">KumoYomi</span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -351,15 +445,15 @@ export function AppShell({ route, children }: AppShellProps) {
               });
             }}
             aria-label={t('common.search')}
-            className="ky-btn-secondary rounded-xl p-2"
+            className="ky-btn-secondary rounded-full p-2"
           >
-            <Search className="h-4 w-4" />
+            <Search className="h-4 w-4 stroke-[1.75]" />
           </button>
           {newChaptersCount > 0 && (
             <button
               type="button"
               onClick={() => navigate({ name: 'updates' })}
-              className="ky-accent-badge rounded-full px-2.5 py-1 text-xs font-semibold"
+              className="ky-accent-badge rounded-full px-2.5 py-1 text-xs font-medium tabular-nums"
             >
               {t('shell.newCount', { count: newChaptersCount })}
             </button>
@@ -374,7 +468,7 @@ export function AppShell({ route, children }: AppShellProps) {
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="ky-sidebar relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r">
+          <aside className="ky-sidebar relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r">
             {sidebarContent(true)}
           </aside>
         </div>
@@ -382,22 +476,70 @@ export function AppShell({ route, children }: AppShellProps) {
 
       {/* Barre latérale desktop */}
       <aside
-        className={`ky-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col border-r transition-all duration-200 lg:flex ${
-          collapsed ? 'w-[72px]' : 'w-64'
+        className={`ky-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col border-r transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex ${
+          collapsed ? 'w-[68px]' : 'w-60'
         }`}
       >
         {sidebarContent(false)}
       </aside>
 
       <main className="min-w-0 flex-1 overflow-x-hidden pb-20 lg:pb-0">
-        <div className="mx-auto max-w-[1600px] px-3.5 py-4 sm:px-8 sm:py-7">
+        {showBgToast && bgEvent && (
+          <div
+            role="status"
+            data-inapp-update-toast="true"
+            className="ky-surface fixed right-4 top-4 z-40 flex max-w-sm items-start gap-3 rounded-2xl border border-[var(--ky-border-strong)] p-3.5 shadow-xl"
+          >
+            <Bell className="ky-accent-text mt-0.5 h-4 w-4 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+              {bgEvent.newChaptersCount > 0 && (
+                <p className="ky-heading font-semibold">
+                  {t('notifications.newChaptersBody', { count: bgEvent.newChaptersCount })}
+                </p>
+              )}
+              {bgEvent.cfBlockedSourceIds.length > 0 && (
+                <p className="text-[var(--ky-warning-text)]">
+                  {t('shell.inAppCfBlocked', { count: bgEvent.cfBlockedSourceIds.length })}
+                </p>
+              )}
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void dismissBgToast();
+                    navigate({ name: 'updates' });
+                  }}
+                  className="ky-btn-primary rounded-full px-3 py-1 text-[11px] font-semibold"
+                >
+                  {t('shell.inAppViewUpdates')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void dismissBgToast()}
+                  className="ky-muted rounded-full px-2 py-1 text-[11px] hover:text-[var(--ky-text-heading)]"
+                >
+                  {t('common.close')}
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void dismissBgToast()}
+              aria-label={t('common.close')}
+              className="ky-soft hover:text-[var(--ky-text-heading)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        <div className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
           {!hasGlobalPerm && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+            <div className="ky-status-warning mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs">
               <div className="flex items-start gap-2.5">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>
-                  <p className="font-semibold text-amber-200">{t('shell.permBannerTitle')}</p>
-                  <p className="mt-0.5 text-amber-200/80">{t('shell.permBannerDesc')}</p>
+                  <p className="font-semibold">{t('shell.permBannerTitle')}</p>
+                  <p className="mt-0.5 opacity-85">{t('shell.permBannerDesc')}</p>
                 </div>
               </div>
               <button
@@ -410,7 +552,7 @@ export function AppShell({ route, children }: AppShellProps) {
                     }
                   });
                 }}
-                className="shrink-0 rounded-xl bg-amber-500 px-3.5 py-2 font-semibold text-zinc-950 transition hover:bg-amber-400"
+                className="ky-btn-primary shrink-0 rounded-full px-4 py-1.5 font-semibold"
               >
                 {t('shell.permGrantBtn')}
               </button>
@@ -423,7 +565,7 @@ export function AppShell({ route, children }: AppShellProps) {
       {/* Barre de navigation inférieure mobile / tablette */}
       <nav
         aria-label="Primary navigation"
-        className="ky-sidebar fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t px-1 py-1.5 backdrop-blur-lg lg:hidden"
+        className="ky-sidebar fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t px-1 py-1.5 lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -432,16 +574,16 @@ export function AppShell({ route, children }: AppShellProps) {
             <a
               key={item.key}
               href={item.href}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-full py-1.5 text-[10px] font-medium transition-all duration-200 ${
                 isActive
-                  ? 'ky-pill-active font-semibold'
+                  ? 'ky-pill-active'
                   : 'text-[var(--ky-text-muted)] hover:text-[var(--ky-text-heading)]'
               }`}
             >
-              <Icon className={`h-4 w-4 ${isActive ? 'text-[var(--ky-accent-text)]' : ''}`} />
+              <Icon className="h-4 w-4 stroke-[1.75]" />
               <span className="max-w-full truncate px-1">{item.label}</span>
               {item.key === 'updates' && newChaptersCount > 0 && (
-                <span className="ky-accent-badge absolute right-2 top-0.5 min-w-[16px] rounded-full px-1 text-center text-[9px] font-bold leading-4">
+                <span className="ky-accent-badge absolute right-2 top-0.5 min-w-[16px] rounded-full px-1 text-center font-mono text-[9px] font-semibold leading-4 tabular-nums">
                   {newChaptersCount > 99 ? '99+' : newChaptersCount}
                 </span>
               )}

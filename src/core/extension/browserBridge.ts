@@ -7,6 +7,8 @@ export interface TabProxyFetchRequest {
   timeoutMs?: number;
   /** Origine du site principal déjà ouvert (utile pour les sous-domaines CDN). */
   fallbackTabOrigin?: string;
+  /** Referer complet souhaité (ex: URL du chapitre pour les CDN anti-hotlink stricts). */
+  refererUrl?: string;
 }
 
 export interface TabProxyFetchResult {
@@ -30,7 +32,15 @@ export type BackgroundMessage =
   | { type: 'SET_BADGE_COUNT'; count: number }
   | { type: 'SET_UPDATE_ALARM'; intervalMinutes: number }
   | { type: 'CLEAR_CF_PROXY_TABS' }
-  | { type: 'OPEN_EXTENSION_APP'; hash?: string };
+  | { type: 'OPEN_EXTENSION_APP'; hash?: string }
+  | { type: 'TEST_NOTIFICATION' }
+  | { type: 'GET_NOTIFICATION_PERMISSION' };
+
+export interface TestNotificationResult {
+  ok: boolean;
+  permissionLevel?: string;
+  error?: string;
+}
 
 export interface UpdateCheckSummary {
   checkedMangas: number;
@@ -60,6 +70,29 @@ interface ExtensionRuntimeLike {
   permissions?: {
     contains(perms: { origins?: string[] }): Promise<boolean>;
     request(perms: { origins?: string[] }): Promise<boolean>;
+    onAdded?: {
+      addListener(cb: (perms: { origins?: string[] }) => void): void;
+      removeListener(cb: (perms: { origins?: string[] }) => void): void;
+    };
+    onRemoved?: {
+      addListener(cb: (perms: { origins?: string[] }) => void): void;
+      removeListener(cb: (perms: { origins?: string[] }) => void): void;
+    };
+  };
+  storage?: {
+    session?: {
+      get(keys: string | string[]): Promise<Record<string, unknown>>;
+      set(items: Record<string, unknown>): Promise<void>;
+      remove(keys: string | string[]): Promise<void>;
+    };
+    onChanged?: {
+      addListener(
+        cb: (
+          changes: Record<string, { newValue?: unknown; oldValue?: unknown }>,
+          areaName: string,
+        ) => void,
+      ): void;
+    };
   };
 }
 
@@ -165,6 +198,7 @@ export function requestBatchOriginPermissions(rawUrls: string[]): Promise<boolea
   const api = getApi();
   if (!api?.permissions) return Promise.resolve(true);
   const origins = new Set<string>([
+    'https://github.com/*',
     'https://api.github.com/*',
     'https://raw.githubusercontent.com/*',
   ]);
@@ -186,12 +220,25 @@ export function requestBatchOriginPermissions(rawUrls: string[]): Promise<boolea
 export interface CloudflarePopupResult {
   unlocked: boolean;
   cancelled?: boolean;
+  error?: string;
   mode?: 'direct' | 'hidden_tab' | 'pinned_tab' | 'minimized' | 'external_tab';
+}
+
+export function onHostPermissionsChanged(cb: () => void): () => void {
+  const perms = getApi()?.permissions;
+  if (!perms) return () => {};
+  const handler = () => cb();
+  perms.onAdded?.addListener(handler);
+  perms.onRemoved?.addListener(handler);
+  return () => {
+    perms.onAdded?.removeListener(handler);
+    perms.onRemoved?.removeListener(handler);
+  };
 }
 
 export async function requestCloudflareVerificationPopup(
   siteUrl: string,
-  options?: { probeUrl?: string; autoTriggered?: boolean },
+  options?: { probeUrl?: string; autoTriggered?: boolean; strictProbe?: boolean },
 ): Promise<CloudflarePopupResult> {
   const api = getApi();
   if (api !== null) {
@@ -228,6 +275,24 @@ export function registerInProcessTabProxyHandler(
   inProcessTabProxyHandler = handler;
 }
 
+type InProcessBadgeHandler = (count: number) => Promise<void>;
+let inProcessBadgeHandler: InProcessBadgeHandler | null = null;
+
+/** Allows the MV3 background worker to update the action badge directly without self-messaging. */
+export function registerInProcessBadgeHandler(
+  handler: ((count: number) => Promise<void>) | null,
+): void {
+  inProcessBadgeHandler = handler;
+}
+
+export async function notifyBadgeCount(count: number): Promise<void> {
+  if (inProcessBadgeHandler) {
+    await inProcessBadgeHandler(count);
+    return;
+  }
+  await sendBackgroundMessage({ type: 'SET_BADGE_COUNT', count });
+}
+
 const MULTI_PART_TLDS = new Set([
   'co.uk',
   'org.uk',
@@ -250,91 +315,223 @@ export function getSiteRootDomain(hostname: string): string {
   return lastTwo;
 }
 
-const TAB_PROXY_STORAGE_KEY = 'kumoyomi:tab_proxied_domains';
-const TAB_PROXY_PERSIST_KEY = 'kumoyomi:tab_proxied_domains_persist';
+const TAB_PROXY_TTL_MS = 30 * 60 * 1000;
+const TAB_PROXY_SESSION_KEY = 'kumoyomi:tab_proxied_domains_v2';
+const LEGACY_TAB_PROXY_SESSION_KEY = 'kumoyomi:tab_proxied_domains';
+const LEGACY_TAB_PROXY_LOCAL_KEY = 'kumoyomi:tab_proxied_domains_persist';
 
-function readDomainList(storage: Storage | undefined, key: string): string[] {
-  try {
-    if (!storage) return [];
-    const raw = storage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === 'string');
-  } catch {
-    return [];
+// Clean up legacy permanent localStorage persistence from older versions
+try {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(LEGACY_TAB_PROXY_LOCAL_KEY);
   }
+  if (typeof sessionStorage !== 'undefined') {
+    sessionStorage.removeItem(LEGACY_TAB_PROXY_SESSION_KEY);
+  }
+} catch {
+  // Ignore storage errors in restricted contexts
 }
 
-function loadPersistedTabProxiedDomains(): Set<string> {
-  const sessionList = readDomainList(
-    typeof sessionStorage !== 'undefined' ? sessionStorage : undefined,
-    TAB_PROXY_STORAGE_KEY,
-  );
-  const localList = readDomainList(
-    typeof localStorage !== 'undefined' ? localStorage : undefined,
-    TAB_PROXY_PERSIST_KEY,
-  );
-  return new Set([...sessionList, ...localList]);
-}
-
-function writeDomainList(storage: Storage | undefined, key: string, values: string[]): void {
-  try {
-    if (!storage) return;
-    if (values.length === 0) {
-      storage.removeItem(key);
-    } else {
-      storage.setItem(key, JSON.stringify(values));
+function parseSessionProxyMap(raw: unknown, now = Date.now()): Map<string, number> {
+  const result = new Map<string, number>();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return result;
+  }
+  for (const [domain, expiresAt] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      typeof domain === 'string' &&
+      domain.length > 0 &&
+      typeof expiresAt === 'number' &&
+      Number.isFinite(expiresAt) &&
+      expiresAt > now
+    ) {
+      result.set(domain, expiresAt);
     }
+  }
+  return result;
+}
+
+function loadFromWebSessionStorage(): Map<string, number> {
+  try {
+    if (typeof sessionStorage === 'undefined') return new Map();
+    const raw = sessionStorage.getItem(TAB_PROXY_SESSION_KEY);
+    if (!raw) return new Map();
+    return parseSessionProxyMap(JSON.parse(raw));
   } catch {
-    // Ignore storage errors in restricted contexts or private mode.
+    return new Map();
   }
 }
 
-function persistTabProxiedDomains(domains: Set<string>): void {
-  const arr = [...domains];
-  writeDomainList(
-    typeof sessionStorage !== 'undefined' ? sessionStorage : undefined,
-    TAB_PROXY_STORAGE_KEY,
-    arr,
-  );
-  writeDomainList(
-    typeof localStorage !== 'undefined' ? localStorage : undefined,
-    TAB_PROXY_PERSIST_KEY,
-    arr,
-  );
+function writeToWebSessionStorage(domains: Map<string, number>): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (domains.size === 0) {
+      sessionStorage.removeItem(TAB_PROXY_SESSION_KEY);
+      return;
+    }
+    const obj: Record<string, number> = {};
+    for (const [root, exp] of domains.entries()) {
+      obj[root] = exp;
+    }
+    sessionStorage.setItem(TAB_PROXY_SESSION_KEY, JSON.stringify(obj));
+  } catch {
+    // Ignore storage errors in restricted contexts or private mode
+  }
 }
 
-const tabProxiedRootDomains = loadPersistedTabProxiedDomains();
+const tabProxiedRootDomains = loadFromWebSessionStorage();
 const lastUnlockedAtByRoot = new Map<string, number>();
 const cfUnlockListeners = new Set<(rootDomain: string) => void>();
+
+let sessionHydrated = false;
+let sessionHydrationInFlight = false;
+let sessionStorageListenerAttached = false;
+let sessionMutationVersion = 0;
+let sessionWriteChain: Promise<void> = Promise.resolve();
+
+function pruneExpiredProxyHints(now = Date.now()): boolean {
+  let changed = false;
+  for (const [root, exp] of tabProxiedRootDomains.entries()) {
+    if (exp <= now) {
+      tabProxiedRootDomains.delete(root);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function attachSessionStorageChangeListener(): void {
+  if (sessionStorageListenerAttached) return;
+  const api = getApi();
+  if (!api?.storage?.onChanged?.addListener) return;
+  sessionStorageListenerAttached = true;
+  try {
+    api.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'session') return;
+      const change = changes[TAB_PROXY_SESSION_KEY];
+      if (!change) return;
+      const incoming = parseSessionProxyMap(change.newValue);
+      tabProxiedRootDomains.clear();
+      for (const [root, exp] of incoming.entries()) {
+        tabProxiedRootDomains.set(root, exp);
+      }
+      writeToWebSessionStorage(tabProxiedRootDomains);
+    });
+  } catch {
+    sessionStorageListenerAttached = false;
+  }
+}
+
+function ensureSessionProxyHintsHydrated(): void {
+  attachSessionStorageChangeListener();
+  if (sessionHydrated || sessionHydrationInFlight) return;
+  const sessionApi = getApi()?.storage?.session;
+  if (!sessionApi?.get) return;
+
+  sessionHydrationInFlight = true;
+  const startVersion = sessionMutationVersion;
+  void sessionApi
+    .get(TAB_PROXY_SESSION_KEY)
+    .then((res) => {
+      sessionHydrated = true;
+      // If a local mutation occurred while reading, skip overwriting with stale snapshot
+      if (sessionMutationVersion !== startVersion) return;
+      const incoming = parseSessionProxyMap(res?.[TAB_PROXY_SESSION_KEY]);
+      for (const [root, exp] of incoming.entries()) {
+        const current = tabProxiedRootDomains.get(root) ?? 0;
+        if (exp > current) {
+          tabProxiedRootDomains.set(root, exp);
+        }
+      }
+      pruneExpiredProxyHints();
+      writeToWebSessionStorage(tabProxiedRootDomains);
+    })
+    .catch(() => {})
+    .finally(() => {
+      sessionHydrationInFlight = false;
+    });
+}
+
+function queueSessionStoragePatch(
+  patch: { kind: 'set'; root: string; expiresAt: number } | { kind: 'delete'; root: string } | { kind: 'clear' },
+): void {
+  const sessionApi = getApi()?.storage?.session;
+  if (!sessionApi) return;
+
+  sessionWriteChain = sessionWriteChain
+    .then(async () => {
+      if (patch.kind === 'clear') {
+        await sessionApi.remove(TAB_PROXY_SESSION_KEY);
+        return;
+      }
+      const res = await sessionApi.get(TAB_PROXY_SESSION_KEY);
+      const current = parseSessionProxyMap(res?.[TAB_PROXY_SESSION_KEY]);
+      if (patch.kind === 'set') {
+        current.set(patch.root, patch.expiresAt);
+      } else {
+        current.delete(patch.root);
+      }
+      if (current.size === 0) {
+        await sessionApi.remove(TAB_PROXY_SESSION_KEY);
+      } else {
+        const obj: Record<string, number> = {};
+        for (const [k, v] of current.entries()) {
+          obj[k] = v;
+        }
+        await sessionApi.set({ [TAB_PROXY_SESSION_KEY]: obj });
+      }
+    })
+    .catch(() => {});
+}
+
+// Kick off non-blocking hydration on module startup when running in extension context
+ensureSessionProxyHintsHydrated();
 
 function extractSiteRootFromUrl(rawUrl: string): string | null {
   try {
     return getSiteRootDomain(new URL(rawUrl).hostname);
   } catch {
+    if (rawUrl && !/\s/.test(rawUrl) && rawUrl.includes('.')) {
+      return getSiteRootDomain(rawUrl);
+    }
     return null;
   }
 }
 
 export function markSiteTabProxied(rawUrl: string): void {
   const root = extractSiteRootFromUrl(rawUrl);
-  if (root && !tabProxiedRootDomains.has(root)) {
-    tabProxiedRootDomains.add(root);
-    persistTabProxiedDomains(tabProxiedRootDomains);
-  }
+  if (!root) return;
+  const expiresAt = Date.now() + TAB_PROXY_TTL_MS;
+  sessionMutationVersion += 1;
+  tabProxiedRootDomains.set(root, expiresAt);
+  pruneExpiredProxyHints();
+  writeToWebSessionStorage(tabProxiedRootDomains);
+  queueSessionStoragePatch({ kind: 'set', root, expiresAt });
 }
 
 export function clearSiteTabProxied(rawUrl: string): void {
   const root = extractSiteRootFromUrl(rawUrl);
-  if (root && tabProxiedRootDomains.delete(root)) {
-    persistTabProxiedDomains(tabProxiedRootDomains);
-  }
+  if (!root) return;
+  sessionMutationVersion += 1;
+  tabProxiedRootDomains.delete(root);
+  pruneExpiredProxyHints();
+  writeToWebSessionStorage(tabProxiedRootDomains);
+  queueSessionStoragePatch({ kind: 'delete', root });
 }
 
 export function isSiteTabProxied(rawUrl: string): boolean {
+  ensureSessionProxyHintsHydrated();
   const root = extractSiteRootFromUrl(rawUrl);
-  return Boolean(root && tabProxiedRootDomains.has(root));
+  if (!root) return false;
+  const expiresAt = tabProxiedRootDomains.get(root);
+  if (expiresAt === undefined) return false;
+  if (expiresAt <= Date.now()) {
+    tabProxiedRootDomains.delete(root);
+    writeToWebSessionStorage(tabProxiedRootDomains);
+    queueSessionStoragePatch({ kind: 'delete', root });
+    return false;
+  }
+  return true;
 }
 
 export function notifyCloudflareDomainUnlocked(rawUrl: string): void {
@@ -370,10 +567,19 @@ export function onCloudflareDomainUnlocked(rawUrl: string, cb: () => void): () =
   };
 }
 
+export function onAnyCloudflareDomainUnlocked(cb: (rootDomain: string) => void): () => void {
+  cfUnlockListeners.add(cb);
+  return () => {
+    cfUnlockListeners.delete(cb);
+  };
+}
+
 export function clearAllSiteTabProxyHints(): void {
+  sessionMutationVersion += 1;
   tabProxiedRootDomains.clear();
   lastUnlockedAtByRoot.clear();
-  persistTabProxiedDomains(tabProxiedRootDomains);
+  writeToWebSessionStorage(tabProxiedRootDomains);
+  queueSessionStoragePatch({ kind: 'clear' });
 }
 
 export async function requestTabProxyFetch(

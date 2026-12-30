@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { sortChaptersAsc } from '@/src/core/parser/chapterOrder';
 import type { ChapterEntity } from '@/src/core/types/manga';
 
 interface ChapterPickerMenuProps {
@@ -15,6 +16,7 @@ interface ChapterPickerMenuProps {
   activeChapterId: string;
   offlineChapterIds?: ReadonlySet<string>;
   onSelect: (chapterId: string) => void;
+  onOpenChange?: (open: boolean) => void;
   labels: {
     selectAria: string;
     searchPlaceholder: string;
@@ -22,6 +24,7 @@ interface ChapterPickerMenuProps {
     reverseOrder: string;
     pageProgress: (page: number, total: number) => string;
     newBadge: string;
+    closeLabel?: string;
   };
 }
 
@@ -30,27 +33,48 @@ export function ChapterPickerMenu({
   activeChapterId,
   offlineChapterIds,
   onSelect,
+  onOpenChange,
   labels,
 }: ChapterPickerMenuProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [descending, setDescending] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const activeItemRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const closeAndRestoreFocus = () => {
+    setOpen(false);
+    requestAnimationFrame(() => {
+      triggerRef.current?.focus();
+    });
+  };
+
+  const orderedAsc = useMemo(() => sortChaptersAsc(chapters), [chapters]);
+
   const activeIndex = useMemo(
-    () => chapters.findIndex((c) => c.id === activeChapterId),
-    [chapters, activeChapterId],
+    () => orderedAsc.findIndex((c) => c.id === activeChapterId),
+    [orderedAsc, activeChapterId],
   );
-  const activeChapter = activeIndex >= 0 ? chapters[activeIndex] : undefined;
+  const activeChapter = activeIndex >= 0 ? orderedAsc[activeIndex] : undefined;
 
   const displayedChapters = useMemo(() => {
-    const ordered = descending ? [...chapters].reverse() : chapters;
+    const ordered = descending ? [...orderedAsc].reverse() : orderedAsc;
     const cleanQuery = query.trim().toLowerCase();
     if (!cleanQuery) return ordered;
     return ordered.filter((c) => c.title.toLowerCase().includes(cleanQuery));
-  }, [chapters, descending, query]);
+  }, [orderedAsc, descending, query]);
+
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
+
+  useEffect(() => {
+    return () => {
+      onOpenChange?.(false);
+    };
+  }, [onOpenChange]);
 
   useEffect(() => {
     if (!open) {
@@ -67,7 +91,7 @@ export function ChapterPickerMenu({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setOpen(false);
+        closeAndRestoreFocus();
       }
     };
 
@@ -76,7 +100,7 @@ export function ChapterPickerMenu({
 
     requestAnimationFrame(() => {
       activeItemRef.current?.scrollIntoView({ block: 'center' });
-      if (chapters.length > 10) {
+      if (orderedAsc.length > 10) {
         searchInputRef.current?.focus();
       }
     });
@@ -85,22 +109,23 @@ export function ChapterPickerMenu({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [open, chapters.length]);
+  }, [open, orderedAsc.length]);
 
   return (
     <div ref={rootRef} data-no-stage-tap="true" className="relative">
       <button
+        ref={triggerRef}
         type="button"
         aria-label={labels.selectAria}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-8 max-w-[140px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 text-xs font-medium text-slate-100 transition hover:border-white/25 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-[var(--ky-accent-soft)] sm:max-w-[235px]"
+        className="flex h-8 max-w-[140px] items-center gap-1.5 rounded-full bg-white/[0.08] px-3 text-xs font-medium text-white transition-all duration-200 hover:bg-white/[0.15] focus:outline-none focus:ring-2 focus:ring-[var(--ky-accent-soft)] sm:max-w-[235px]"
       >
         <ListOrdered className="hidden h-3.5 w-3.5 shrink-0 text-[var(--ky-accent-text)] sm:block" />
         <span className="truncate">{activeChapter?.title ?? labels.selectAria}</span>
-        {chapters.length > 0 && activeIndex >= 0 && (
+        {orderedAsc.length > 0 && activeIndex >= 0 && (
           <span className="hidden shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 md:inline">
-            {activeIndex + 1}/{chapters.length}
+            {activeIndex + 1}/{orderedAsc.length}
           </span>
         )}
         <ChevronDown
@@ -118,7 +143,7 @@ export function ChapterPickerMenu({
         >
           {/* En-tête du menu chapitres */}
           <div className="flex items-center gap-2 border-b border-[var(--ky-border)] p-2.5">
-            {chapters.length > 8 ? (
+            {orderedAsc.length > 8 ? (
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ky-text-soft)]" />
                 <input
@@ -127,12 +152,12 @@ export function ChapterPickerMenu({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={labels.searchPlaceholder}
-                  className="ky-input w-full rounded-xl py-1.5 pl-8 pr-3 text-xs"
+                  className="ky-input w-full rounded-full py-1.5 pl-8 pr-3 text-xs"
                 />
               </div>
             ) : (
               <span className="flex-1 px-1 text-xs font-semibold text-[var(--ky-text-heading)]">
-                {labels.selectAria} ({chapters.length})
+                {labels.selectAria} ({orderedAsc.length})
               </span>
             )}
 
@@ -140,10 +165,10 @@ export function ChapterPickerMenu({
               type="button"
               title={labels.reverseOrder}
               onClick={() => setDescending((v) => !v)}
-              className={`rounded-xl border px-2 py-1.5 text-xs transition ${
+              className={`rounded-full px-2.5 py-1.5 text-xs transition-all duration-200 ${
                 descending
-                  ? 'ky-pill-active border-transparent'
-                  : 'border-[var(--ky-border)] bg-[var(--ky-surface-2)] text-[var(--ky-text-secondary)] hover:bg-[var(--ky-surface-hover)]'
+                  ? 'ky-pill-active'
+                  : 'bg-[var(--ky-surface-2)] text-[var(--ky-text-secondary)] hover:bg-[var(--ky-surface-hover)]'
               }`}
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
@@ -151,8 +176,9 @@ export function ChapterPickerMenu({
 
             <button
               type="button"
-              onClick={() => setOpen(false)}
-              className="rounded-xl border border-[var(--ky-border)] bg-[var(--ky-surface-2)] p-1.5 text-[var(--ky-text-muted)] hover:text-[var(--ky-text-heading)] sm:hidden"
+              aria-label={labels.closeLabel ?? 'Close'}
+              onClick={closeAndRestoreFocus}
+              className="rounded-full bg-[var(--ky-surface-2)] p-1.5 text-[var(--ky-text-muted)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)] sm:hidden"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -174,12 +200,12 @@ export function ChapterPickerMenu({
                     ref={isActive ? activeItemRef : undefined}
                     type="button"
                     onClick={() => {
-                      setOpen(false);
+                      closeAndRestoreFocus();
                       if (!isActive) onSelect(c.id);
                     }}
-                    className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-xs transition ${
+                    className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-xs transition-colors ${
                       isActive
-                        ? 'ky-pill-active font-semibold'
+                        ? 'ky-option-active font-semibold'
                         : c.read
                           ? 'text-[var(--ky-text-soft)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text)]'
                           : 'text-[var(--ky-text)] hover:bg-[var(--ky-surface-hover)]'
@@ -196,12 +222,12 @@ export function ChapterPickerMenu({
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       {c.isNew && !c.read && !isActive && (
-                        <span className="ky-accent-badge rounded px-1.5 py-0.5 text-[9px] font-bold uppercase">
+                        <span className="ky-accent-badge rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase">
                           {labels.newBadge}
                         </span>
                       )}
                       {isOffline && (
-                        <HardDrive className="h-3.5 w-3.5 text-emerald-400" />
+                        <HardDrive className="h-3.5 w-3.5 text-[var(--ky-success-text)]" />
                       )}
                       {isActive && <Check className="h-3.5 w-3.5 text-[var(--ky-accent-text)]" />}
                     </div>

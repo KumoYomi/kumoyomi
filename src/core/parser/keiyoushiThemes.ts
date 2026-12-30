@@ -59,8 +59,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         },
         cover: {
           selector: 'img',
-          attr: ['data-src', 'data-lazy-src', 'srcset', 'src'],
-          replace: [{ pattern: '\\s+.*$', replacement: '' }],
+          attr: ['data-srcset', 'srcset', 'data-src', 'data-lazy-src', 'src'],
           absoluteUrl: true,
         },
       },
@@ -83,8 +82,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         },
         cover: {
           selector: 'img',
-          attr: ['data-src', 'data-lazy-src', 'srcset', 'src'],
-          replace: [{ pattern: '\\s+.*$', replacement: '' }],
+          attr: ['data-srcset', 'srcset', 'data-src', 'data-lazy-src', 'src'],
           absoluteUrl: true,
         },
       },
@@ -107,7 +105,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         },
         cover: {
           selector: 'img',
-          attr: ['data-src', 'data-lazy-src', 'src'],
+          attr: ['data-srcset', 'srcset', 'data-src', 'data-lazy-src', 'src'],
           absoluteUrl: true,
         },
       },
@@ -124,7 +122,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         },
         cover: {
           selector: ['div.summary_image img', 'meta[property="og:image"]'],
-          attr: ['data-src', 'data-lazy-src', 'content', 'src'],
+          attr: ['data-srcset', 'srcset', 'data-src', 'data-lazy-src', 'content', 'src'],
           absoluteUrl: true,
         },
         author: {
@@ -220,7 +218,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         url: { selector: 'a', attr: 'href', absoluteUrl: true },
         cover: {
           selector: 'img',
-          attr: ['data-src', 'data-lazy-src', 'src'],
+          attr: ['data-srcset', 'srcset', 'data-src', 'data-lazy-src', 'src'],
           absoluteUrl: true,
         },
       },
@@ -237,7 +235,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         url: { selector: 'a', attr: 'href', absoluteUrl: true },
         cover: {
           selector: 'img',
-          attr: ['data-src', 'data-lazy-src', 'src'],
+          attr: ['data-srcset', 'srcset', 'data-src', 'data-lazy-src', 'src'],
           absoluteUrl: true,
         },
       },
@@ -254,7 +252,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         url: { selector: 'a', attr: 'href', absoluteUrl: true },
         cover: {
           selector: 'img',
-          attr: ['data-src', 'data-lazy-src', 'src'],
+          attr: ['data-srcset', 'srcset', 'data-src', 'data-lazy-src', 'src'],
           absoluteUrl: true,
         },
       },
@@ -271,7 +269,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         },
         cover: {
           selector: ['.infomanga > div[itemprop=image] img', '.thumb img', 'meta[property="og:image"]'],
-          attr: ['data-src', 'data-lazy-src', 'content', 'src'],
+          attr: ['data-srcset', 'srcset', 'data-src', 'data-lazy-src', 'content', 'src'],
           absoluteUrl: true,
         },
         author: {
@@ -370,7 +368,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
       fields: {
         title: { selector: 'span.ori-card-title' },
         url: { attr: 'href', absoluteUrl: true },
-        cover: { selector: 'img', attr: ['data-src', 'src'], absoluteUrl: true },
+        cover: { selector: 'img', attr: ['data-srcset', 'srcset', 'data-src', 'src'], absoluteUrl: true },
       },
       hasNextPageJsonPath: 'data.more',
     },
@@ -400,7 +398,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
       fields: {
         title: { selector: 'span.ori-card-title' },
         url: { attr: 'href', absoluteUrl: true },
-        cover: { selector: 'img', attr: ['data-src', 'src'], absoluteUrl: true },
+        cover: { selector: 'img', attr: ['data-srcset', 'srcset', 'data-src', 'src'], absoluteUrl: true },
       },
       hasNextPageJsonPath: 'data.more',
     },
@@ -430,7 +428,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
       fields: {
         title: { selector: 'span.ori-card-title' },
         url: { attr: 'href', absoluteUrl: true },
-        cover: { selector: 'img', attr: ['data-src', 'src'], absoluteUrl: true },
+        cover: { selector: 'img', attr: ['data-srcset', 'srcset', 'data-src', 'src'], absoluteUrl: true },
       },
       hasNextPageJsonPath: 'data.more',
     },
@@ -441,7 +439,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
       },
       fields: {
         title: { selector: 'h1.ori-sr-title' },
-        cover: { selector: 'div.ori-sr-cover img', attr: ['data-src', 'src'], absoluteUrl: true },
+        cover: { selector: 'div.ori-sr-cover img', attr: ['data-srcset', 'srcset', 'data-src', 'src'], absoluteUrl: true },
         author: { selector: 'div.ori-sr-infos dt', labelMatch: ['auteur', 'scénario'] },
         artist: { selector: 'div.ori-sr-infos dt', labelMatch: ['artiste', 'dessin'] },
         description: { selector: 'div.ori-sr-syn-texte p', joinAll: '\n' },
@@ -773,7 +771,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
       fields: {
         title: { selector: 'h3' },
         url: { selector: 'a', attr: 'href', absoluteUrl: true },
-        cover: { selector: 'img', attr: ['data-lazy-src', 'data-src', 'src'], absoluteUrl: true },
+        cover: { selector: 'img', attr: ['data-srcset', 'srcset', 'data-lazy-src', 'data-src', 'src'], absoluteUrl: true },
       },
       hasNextPageSelector: 'a.pagination-next',
     },
@@ -786,7 +784,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
       fields: {
         title: { selector: 'h3.manga-title-display, h3' },
         url: { selector: 'a', attr: 'href', absoluteUrl: true },
-        cover: { selector: 'img', attr: ['data-lazy-src', 'data-src', 'src'], absoluteUrl: true },
+        cover: { selector: 'img', attr: ['data-srcset', 'srcset', 'data-lazy-src', 'data-src', 'src'], absoluteUrl: true },
       },
       hasNextPageSelector: 'a.pagination-next',
     },
@@ -799,7 +797,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
       fields: {
         title: { selector: 'h3' },
         url: { selector: 'a', attr: 'href', absoluteUrl: true },
-        cover: { selector: 'img', attr: ['data-lazy-src', 'data-src', 'src'], absoluteUrl: true },
+        cover: { selector: 'img', attr: ['data-srcset', 'srcset', 'data-lazy-src', 'data-src', 'src'], absoluteUrl: true },
       },
     },
     mangaDetails: {
@@ -811,7 +809,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         title: { selector: 'h1.manga-title' },
         cover: {
           selector: ['meta[property="og:image"]', 'img.wp-post-image'],
-          attr: ['content', 'data-lazy-src', 'src'],
+          attr: ['data-srcset', 'srcset', 'content', 'data-lazy-src', 'src'],
           absoluteUrl: true,
         },
         description: { selector: 'div.manga-content p', joinAll: '\n' },
@@ -861,6 +859,7 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
     id: 'iken',
     name: 'Iken REST JSON Theme',
     lang: 'en',
+    warmupUrl: '{{baseUrl}}',
     vars: {
       apiUrl: '',
     },
@@ -871,6 +870,10 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         responseType: 'json',
       },
       itemsPath: 'posts',
+      excludeIf: [
+        { field: 'isNovel', truthy: true },
+        { field: 'seriesType', equals: 'NOVEL' },
+      ],
       fields: {
         title: { jsonPath: 'postTitle' },
         url: { jsonPath: 'slug', prefix: '{{baseUrl}}/series/' },
@@ -881,10 +884,14 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
     latest: {
       request: {
         method: 'GET',
-        url: '{{vars.apiUrl}}/api/query?perPage=18&orderBy=updatedAt&orderDirection=desc&page={{page}}',
+        url: '{{vars.apiUrl}}/api/query?perPage=18&orderBy=lastChapterAddedAt&orderDirection=desc&page={{page}}',
         responseType: 'json',
       },
       itemsPath: 'posts',
+      excludeIf: [
+        { field: 'isNovel', truthy: true },
+        { field: 'seriesType', equals: 'NOVEL' },
+      ],
       fields: {
         title: { jsonPath: 'postTitle' },
         url: { jsonPath: 'slug', prefix: '{{baseUrl}}/series/' },
@@ -899,6 +906,10 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
         responseType: 'json',
       },
       itemsPath: 'posts',
+      excludeIf: [
+        { field: 'isNovel', truthy: true },
+        { field: 'seriesType', equals: 'NOVEL' },
+      ],
       fields: {
         title: { jsonPath: 'postTitle' },
         url: { jsonPath: 'slug', prefix: '{{baseUrl}}/series/' },
@@ -932,14 +943,28 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
       },
     },
     chapters: {
+      extractVarsFromDetails: {
+        postId: { jsonPath: 'post.id' },
+      },
       request: {
         method: 'GET',
-        url: '{{vars.apiUrl}}/api/post?postSlug={{mangaSlug}}',
+        url: '{{vars.apiUrl}}/api/chapters?postId={{vars.postId}}&skip=0&take=999&order=desc',
         responseType: 'json',
       },
+      fallbackInline: true,
       itemsPath: 'post.chapters',
+      excludeIf: [
+        { field: 'isLocked', truthy: true },
+        { field: 'isTimeLocked', truthy: true },
+        { field: 'isPermanentlyLocked', truthy: true },
+        { field: 'isShortLinkLocked', truthy: true },
+        { field: 'price', gt: 0 },
+      ],
       fields: {
-        title: { jsonTemplate: 'Chapter {{number}} - {{title}}' },
+        title: {
+          jsonTemplate: 'Chapter {{number}} - {{title}}',
+          replace: [{ pattern: '\\s*-\\s*$', replacement: '' }],
+        },
         url: { jsonTemplate: '{{baseUrl}}/series/{{mangaSlug}}/{{slug}}?id={{id}}' },
         date: { jsonPath: 'createdAt' },
         chapterNumber: { jsonPath: 'number' },
@@ -953,6 +978,115 @@ export const BUILT_IN_KEIYOUSHI_TEMPLATES: Record<string, SourceTemplateConfig> 
       },
       itemsPath: 'chapter.images',
       imageUrl: { jsonPath: 'url', absoluteUrl: true },
+    },
+  },
+
+  blossomscans: {
+    id: 'blossomscans',
+    name: 'BlossomScans REST JSON Theme',
+    lang: 'fr',
+    popular: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/api/series?page={{page}}&limit=36&sort=popularity',
+        responseType: 'json',
+      },
+      itemsPath: 'data',
+      fields: {
+        title: { jsonPath: 'title' },
+        url: { jsonPath: 'slug', prefix: '{{baseUrl}}/serie/' },
+        cover: { jsonPath: 'cover', absoluteUrl: true },
+      },
+      hasNextPageCalc: {
+        totalPath: 'pagination.totalPages',
+        pagePath: 'pagination.page',
+        pageSize: 1,
+      },
+    },
+    latest: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/api/series?page={{page}}&limit=36&sort=recent',
+        responseType: 'json',
+      },
+      itemsPath: 'data',
+      fields: {
+        title: { jsonPath: 'title' },
+        url: { jsonPath: 'slug', prefix: '{{baseUrl}}/serie/' },
+        cover: { jsonPath: 'cover', absoluteUrl: true },
+      },
+      hasNextPageCalc: {
+        totalPath: 'pagination.totalPages',
+        pagePath: 'pagination.page',
+        pageSize: 1,
+      },
+    },
+    search: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/api/series?page={{page}}&limit=36&sort=popularity&search={{encodedQuery}}',
+        responseType: 'json',
+      },
+      itemsPath: 'data',
+      fields: {
+        title: { jsonPath: 'title' },
+        url: { jsonPath: 'slug', prefix: '{{baseUrl}}/serie/' },
+        cover: { jsonPath: 'cover', absoluteUrl: true },
+      },
+      hasNextPageCalc: {
+        totalPath: 'pagination.totalPages',
+        pagePath: 'pagination.page',
+        pageSize: 1,
+      },
+    },
+    mangaDetails: {
+      request: { method: 'GET', url: '{{baseUrl}}/api/series/{{mangaSlug}}', responseType: 'json' },
+      fields: {
+        title: { jsonPath: 'title' },
+        cover: { jsonPath: 'cover', absoluteUrl: true },
+        author: { jsonPath: 'author' },
+        artist: { jsonPath: 'artist' },
+        description: { jsonPath: 'synopsis' },
+        genres: { jsonPath: 'genres', joinAll: ', ' },
+        status: { jsonPath: 'status' },
+      },
+      statusMap: {
+        ongoing: 'ongoing',
+        completed: 'completed',
+        hiatus: 'hiatus',
+      },
+    },
+    chapters: {
+      request: { method: 'GET', url: '{{baseUrl}}/api/series/{{mangaSlug}}', responseType: 'json' },
+      itemsPath: 'chapters',
+      excludeIf: {
+        field: 'isPremium',
+        truthy: true,
+        unlessPastDateField: 'freeAt',
+      },
+      fields: {
+        title: {
+          jsonTemplate: 'Chapitre {{number}} - {{title}}',
+          replace: [{ pattern: '\\s*-\\s*$', replacement: '' }],
+        },
+        url: { jsonTemplate: '{{baseUrl}}/serie/{{mangaSlug}}/chapitre/{{number}}?id={{chapterId}}' },
+        date: { jsonPath: 'publishedAt' },
+        chapterNumber: { jsonPath: 'number' },
+      },
+    },
+    pages: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/api/series/{{chapterPath[1]}}',
+        responseType: 'json',
+      },
+      findEntry: {
+        itemsPath: 'chapters',
+        matchField: 'chapterId',
+        matchTemplate: '{{chapterQueryId}}',
+        parseJsonArrayField: 'pages',
+      },
+      imageUrl: { jsonPath: '', absoluteUrl: true },
     },
   },
 };
@@ -1069,6 +1203,12 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
         flightMatchKeys: ['slug', 'chapters', 'categories'],
       },
       itemsPath: 'chapters',
+      excludeIf: {
+        field: 'isPremium',
+        truthy: true,
+        unlessPastDateField: 'premiumUntil',
+      },
+      sortByNumber: 'desc',
       fields: {
         title: {
           jsonTemplate: 'Chapitre {{number}} - {{title}}',
@@ -1088,6 +1228,7 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
         flightMatchKeys: ['currentChapter', 'initialData'],
       },
       itemsPath: 'initialData.images',
+      sortByField: 'order',
       imageUrl: { jsonPath: 'originalUrl', absoluteUrl: true },
     },
   }),
@@ -1108,7 +1249,8 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
       ...(meta.nsfw ? { nsfw: true } : {}),
       popular: {
         request: { method: 'GET', url: '{{baseUrl}}/TOP-Manga-Webtoon-47.html' },
-        itemSelector: '#carouselTOPContainer div.top, #liste_series div.image_listing',
+        itemSelector:
+          '#carouselTOPContainer div.top, #liste_series div.image_listing, #liste_series div.image_manga',
         fields: {
           title: { selector: ['a.atop', 'img'], attr: ['text', 'alt', 'title'] },
           url: {
@@ -1246,7 +1388,7 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
       },
       fields: {
         title: { jsonPath: 'manga.title.userPreferred' },
-        cover: { jsonPath: 'manga.coverImage.large', absoluteUrl: true },
+        cover: { jsonPath: ['manga.coverImage.extraLarge', 'manga.coverImage.large'], absoluteUrl: true },
         description: {
           jsonPath: 'manga.description',
           replace: [{ pattern: '<br\\s*/?>', replacement: '\n', flags: 'gi' }],
@@ -1271,6 +1413,10 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
         flightMatchKeys: ['manga', 'chapters'],
       },
       itemsPath: 'chapters',
+      excludeIf: {
+        field: 'premiumUntil',
+        futureDate: true,
+      },
       reverseOrder: true,
       fields: {
         title: { jsonTemplate: 'Chapitre {{number}} - {{title}}' },
@@ -1318,6 +1464,9 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
     search: {
       request: { method: 'GET', url: '{{baseUrl}}/data/series', responseType: 'json' },
       itemsPath: 'series',
+      clientFilterFields: ['title', 'alt_titles', 'slug', 'author'],
+      clientPaginate: true,
+      pageSize: 36,
       fields: {
         title: { jsonPath: 'title' },
         url: { jsonPath: 'slug', prefix: '{{baseUrl}}/manga/' },
@@ -1364,107 +1513,160 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
     },
   }),
 
-  blossomscans: (meta) => ({
+  bluesolo: (meta) => ({
     id: meta.id,
     name: meta.name,
     lang: meta.lang,
-    baseUrl: meta.baseUrl,
+    // bluesolo.org permanently redirects (HTTP 301) to Blue Solo's official MangaDex scanlation group
+    baseUrl: 'https://mangadex.org',
+    ...(meta.iconUrl ? { iconUrl: meta.iconUrl } : {}),
     ...(meta.nsfw ? { nsfw: true } : {}),
     popular: {
       request: {
         method: 'GET',
-        url: '{{baseUrl}}/api/series?page={{page}}&limit=36&sort=popularity',
+        url: 'https://api.mangadex.org/manga?group=4bd5fd9a-ee2f-40ae-8551-28e49be30cd2&includes[]=cover_art&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&order[followedCount]=desc&limit=24&offset={{offset:24}}',
         responseType: 'json',
       },
       itemsPath: 'data',
+      hasNextPageCalc: { totalPath: 'total', limitPath: 'limit', pageSize: 24 },
       fields: {
-        title: { jsonPath: 'title' },
-        url: { jsonPath: 'slug', prefix: '{{baseUrl}}/serie/' },
-        cover: { jsonPath: 'cover', absoluteUrl: true },
-      },
-      hasNextPageCalc: {
-        totalPath: 'pagination.totalPages',
-        pagePath: 'pagination.page',
-        pageSize: 1,
+        title: {
+          jsonPath: [
+            'attributes.title.fr',
+            'attributes.title.en',
+            'attributes.title.ja-ro',
+            'attributes.title.*',
+          ],
+        },
+        url: { jsonTemplate: 'https://mangadex.org/title/{{id}}' },
+        cover: {
+          jsonTemplate:
+            'https://uploads.mangadex.org/covers/{{id}}/{{relationships[type=cover_art].attributes.fileName}}.512.jpg',
+        },
       },
     },
     latest: {
       request: {
         method: 'GET',
-        url: '{{baseUrl}}/api/series?page={{page}}&limit=36&sort=recents',
+        url: 'https://api.mangadex.org/manga?group=4bd5fd9a-ee2f-40ae-8551-28e49be30cd2&includes[]=cover_art&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&order[latestUploadedChapter]=desc&limit=24&offset={{offset:24}}',
         responseType: 'json',
       },
       itemsPath: 'data',
+      hasNextPageCalc: { totalPath: 'total', limitPath: 'limit', pageSize: 24 },
       fields: {
-        title: { jsonPath: 'title' },
-        url: { jsonPath: 'slug', prefix: '{{baseUrl}}/serie/' },
-        cover: { jsonPath: 'cover', absoluteUrl: true },
-      },
-      hasNextPageCalc: {
-        totalPath: 'pagination.totalPages',
-        pagePath: 'pagination.page',
-        pageSize: 1,
+        title: {
+          jsonPath: [
+            'attributes.title.fr',
+            'attributes.title.en',
+            'attributes.title.ja-ro',
+            'attributes.title.*',
+          ],
+        },
+        url: { jsonTemplate: 'https://mangadex.org/title/{{id}}' },
+        cover: {
+          jsonTemplate:
+            'https://uploads.mangadex.org/covers/{{id}}/{{relationships[type=cover_art].attributes.fileName}}.512.jpg',
+        },
       },
     },
     search: {
       request: {
         method: 'GET',
-        url: '{{baseUrl}}/api/series?page={{page}}&limit=36&sort=popularity&search={{encodedQuery}}',
+        url: 'https://api.mangadex.org/manga?group=4bd5fd9a-ee2f-40ae-8551-28e49be30cd2&title={{encodedQuery}}&includes[]=cover_art&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&order[relevance]=desc&limit=24&offset={{offset:24}}',
         responseType: 'json',
       },
       itemsPath: 'data',
+      hasNextPageCalc: { totalPath: 'total', limitPath: 'limit', pageSize: 24 },
       fields: {
-        title: { jsonPath: 'title' },
-        url: { jsonPath: 'slug', prefix: '{{baseUrl}}/serie/' },
-        cover: { jsonPath: 'cover', absoluteUrl: true },
-      },
-      hasNextPageCalc: {
-        totalPath: 'pagination.totalPages',
-        pagePath: 'pagination.page',
-        pageSize: 1,
+        title: {
+          jsonPath: [
+            'attributes.title.fr',
+            'attributes.title.en',
+            'attributes.title.ja-ro',
+            'attributes.title.*',
+          ],
+        },
+        url: { jsonTemplate: 'https://mangadex.org/title/{{id}}' },
+        cover: {
+          jsonTemplate:
+            'https://uploads.mangadex.org/covers/{{id}}/{{relationships[type=cover_art].attributes.fileName}}.512.jpg',
+        },
       },
     },
     mangaDetails: {
-      request: { method: 'GET', url: '{{baseUrl}}/api/series/{{mangaSlug}}', responseType: 'json' },
-      fields: {
-        title: { jsonPath: 'title' },
-        cover: { jsonPath: 'cover', absoluteUrl: true },
-        author: { jsonPath: 'author' },
-        artist: { jsonPath: 'artist' },
-        description: { jsonPath: 'synopsis' },
-        genres: { jsonPath: 'genres', joinAll: ', ' },
-        status: { jsonPath: 'status' },
+      request: {
+        method: 'GET',
+        url: 'https://api.mangadex.org/manga/{{mangaSlug}}?includes[]=cover_art&includes[]=author&includes[]=artist',
+        responseType: 'json',
       },
-      statusMap: {
-        ongoing: 'ongoing',
-        completed: 'completed',
-        hiatus: 'hiatus',
+      fields: {
+        title: {
+          jsonPath: [
+            'data.attributes.title.fr',
+            'data.attributes.title.en',
+            'data.attributes.title.ja-ro',
+            'data.attributes.title.*',
+          ],
+        },
+        cover: {
+          jsonTemplate:
+            'https://uploads.mangadex.org/covers/{{data.id}}/{{data.relationships[type=cover_art].attributes.fileName}}',
+        },
+        synopsis: {
+          jsonPath: [
+            'data.attributes.description.fr',
+            'data.attributes.description.en',
+            'data.attributes.description.*',
+          ],
+        },
+        author: { jsonPath: 'data.relationships[type=author].attributes.name' },
+        artist: { jsonPath: 'data.relationships[type=artist].attributes.name' },
+        status: { jsonPath: 'data.attributes.status' },
+        genres: { jsonPath: 'data.attributes.tags[].attributes.name.en', joinAll: ', ' },
       },
     },
     chapters: {
-      request: { method: 'GET', url: '{{baseUrl}}/api/series/{{mangaSlug}}', responseType: 'json' },
-      itemsPath: 'chapters',
+      request: {
+        method: 'GET',
+        url: 'https://api.mangadex.org/chapter?manga={{mangaSlug}}&groups[]=4bd5fd9a-ee2f-40ae-8551-28e49be30cd2&translatedLanguage[]=fr&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&includeEmptyPages=0&includeExternalUrl=0&order[chapter]=desc&limit=100',
+        responseType: 'json',
+      },
+      itemsPath: 'data',
+      excludeIf: [
+        { field: 'attributes.pages', equals: 0 },
+        { field: 'attributes.externalUrl', truthy: true },
+      ],
+      sortByNumber: 'desc',
       fields: {
-        title: { jsonTemplate: 'Chapitre {{number}} - {{title}}' },
-        url: { jsonTemplate: '{{baseUrl}}/serie/{{mangaSlug}}/chapitre/{{number}}?id={{chapterId}}' },
-        date: { jsonPath: 'publishedAt' },
-        chapterNumber: { jsonPath: 'number' },
+        title: {
+          jsonTemplate: 'Chapitre {{attributes.chapter}} – {{attributes.title}}',
+          replace: [{ pattern: '\\s*–\\s*$', replacement: '' }],
+        },
+        url: { jsonTemplate: 'https://mangadex.org/chapter/{{id}}' },
+        date: { jsonPath: 'attributes.publishAt' },
+        chapterNumber: { jsonPath: 'attributes.chapter' },
       },
     },
     pages: {
       request: {
         method: 'GET',
-        url: '{{baseUrl}}/api/series/{{chapterPath[1]}}',
+        url: 'https://api.mangadex.org/at-home/server/{{chapterSlug}}',
         responseType: 'json',
       },
-      findEntry: {
-        itemsPath: 'chapters',
-        matchField: 'chapterId',
-        matchTemplate: '{{chapterQueryId}}',
-        parseJsonArrayField: 'pages',
+      itemsPath: 'chapter.data',
+      imageUrl: {
+        jsonTemplate: '{{baseUrl}}/data/{{chapter.hash}}/{{_item}}',
       },
-      imageUrl: { jsonPath: '', absoluteUrl: true },
     },
+  }),
+
+  blossomscans: (meta) => ({
+    id: meta.id,
+    name: meta.name,
+    lang: meta.lang,
+    extends: 'blossomscans',
+    baseUrl: meta.baseUrl,
+    ...(meta.nsfw ? { nsfw: true } : {}),
   }),
 
   lelscan: (meta) => ({
@@ -1526,7 +1728,7 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
     baseUrl: meta.baseUrl,
     ...(meta.nsfw ? { nsfw: true } : {}),
     popular: {
-      request: { method: 'GET', url: '{{baseUrl}}/api/series?sort=rating&page={{page}}', responseType: 'json' },
+      request: { method: 'GET', url: '{{baseUrl}}/api/series?sort=popular&page={{page}}', responseType: 'json' },
       itemsPath: 'series',
       fields: {
         title: { jsonPath: 'title' },
@@ -1583,11 +1785,22 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
         method: 'GET',
         url: '{{mangaUrl}}',
         responseType: 'nextjs-flight',
-        flightMatchKeys: ['number', 'type', 'images'],
+        flightMatchKeys: ['number', 'type', 'releaseDate'],
       },
       itemsPath: '',
+      excludeIf: {
+        field: 'type',
+        equals: 'PREMIUM',
+      },
+      sortByNumber: 'desc',
       fields: {
-        title: { jsonTemplate: 'Chapitre {{number}} - {{title}}' },
+        title: {
+          jsonTemplate: 'Chapitre {{number}} - {{title}}',
+          replace: [
+            { pattern: '\\s*-\\s*$', replacement: '' },
+            { pattern: '^(Chapitre\\s+\\S+)\\s*-\\s*\\1$', replacement: '$1', flags: 'i' },
+          ],
+        },
         url: { jsonTemplate: '{{baseUrl}}/read/{{mangaSlug}}/{{number}}' },
         date: { jsonPath: 'releaseDate' },
         chapterNumber: { jsonPath: 'number' },
@@ -1605,6 +1818,7 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
         matchTemplate: '{{chapterSlug}}',
         itemsArrayField: 'images',
       },
+      sortByField: 'order',
       imageUrl: { jsonPath: 'url', absoluteUrl: true },
     },
   }),
@@ -1779,7 +1993,7 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
       ...(meta.nsfw ? { nsfw: true } : {}),
       warmupUrl: '{{baseUrl}}',
       popular: {
-        request: { method: 'GET', url: '{{baseUrl}}/api/v1/trends', responseType: 'json' },
+        request: { method: 'GET', url: '{{baseUrl}}/api/v1/trend', responseType: 'json' },
         itemsPath: 'data',
         fields: {
           title: { jsonPath: 'title', decodeHtmlEntities: true },
@@ -1788,19 +2002,10 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
         },
       },
       latest: {
-        request: { method: 'GET', url: '{{baseUrl}}/api/v1/mangas?page={{page}}&limit=20', responseType: 'json' },
-        itemsPath: 'data',
-        fields: {
-          title: { jsonPath: 'title', decodeHtmlEntities: true },
-          url: { jsonPath: ['mangaSlug', 'slug'], prefix: '{{baseUrl}}/manga/' },
-          cover: { jsonPath: 'cover', absoluteUrl: true },
-        },
-        hasNextPageCalc: { totalPath: 'total', limitPath: 'limit', pagePath: 'page' },
-      },
-      search: {
         request: {
           method: 'GET',
-          url: '{{baseUrl}}/api/v1/mangas?q={{encodedQuery}}&page={{page}}&limit=20',
+          url: '{{baseUrl}}/api/v1/mangas',
+          queryParams: { page: '{{page}}', limit: '20' },
           responseType: 'json',
         },
         itemsPath: 'data',
@@ -1808,41 +2013,91 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
           title: { jsonPath: 'title', decodeHtmlEntities: true },
           url: { jsonPath: ['mangaSlug', 'slug'], prefix: '{{baseUrl}}/manga/' },
           cover: { jsonPath: 'cover', absoluteUrl: true },
+          latestChapter: { jsonPath: 'chapitre', prefix: 'Chapitre ' },
         },
-        hasNextPageCalc: { totalPath: 'total', limitPath: 'limit', pagePath: 'page' },
+        hasNextPageCalc: { totalPath: 'total', limitPath: 'limit', pagePath: 'page', pageSize: 20 },
+        pageSize: 20,
+      },
+      search: {
+        request: {
+          method: 'GET',
+          url: '{{baseUrl}}/api/v1/explore',
+          queryParams: { page: '{{page}}', limit: '20', q: '{{query}}' },
+          responseType: 'json',
+        },
+        itemsPath: 'data',
+        fields: {
+          title: { jsonPath: 'title', decodeHtmlEntities: true },
+          url: { jsonPath: ['slug', 'mangaSlug'], prefix: '{{baseUrl}}/manga/' },
+          cover: { jsonPath: 'cover', absoluteUrl: true },
+        },
+        hasNextPageCalc: { totalPath: 'total', limitPath: 'limit', pagePath: 'page', pageSize: 20 },
+        pageSize: 20,
       },
       mangaDetails: {
-        request: { method: 'GET', url: '{{baseUrl}}/api/v1/manga?slug={{mangaSlug}}', responseType: 'json' },
+        request: {
+          method: 'GET',
+          url: '{{baseUrl}}/api/v1/manga',
+          queryParams: { manga: '{{mangaSlug}}' },
+          responseType: 'json',
+        },
         fields: {
           title: { jsonPath: 'info.title', decodeHtmlEntities: true },
           cover: { jsonPath: 'info.cover', absoluteUrl: true },
-          author: { jsonPath: 'info.author' },
+          author: { jsonPath: 'info.author', decodeHtmlEntities: true },
+          artist: { jsonPath: 'info.author', decodeHtmlEntities: true },
           description: { jsonPath: 'info.description', decodeHtmlEntities: true },
           status: { jsonPath: 'info.status' },
         },
         statusMap: {
           'en cours': 'ongoing',
-          terminé: 'completed',
+          termin: 'completed',
           pause: 'hiatus',
+          abandon: 'cancelled',
         },
       },
       chapters: {
-        request: { method: 'GET', url: '{{baseUrl}}/api/v1/manga?slug={{mangaSlug}}', responseType: 'json' },
+        request: {
+          method: 'GET',
+          url: '{{baseUrl}}/api/v1/manga',
+          queryParams: { manga: '{{mangaSlug}}' },
+          responseType: 'json',
+        },
         itemsPath: 'chapters',
+        sortByNumber: 'desc',
         fields: {
-          title: { jsonTemplate: 'Chapitre {{num}} - {{title}}', decodeHtmlEntities: true },
-          url: { jsonPath: 'slug', prefix: '{{baseUrl}}/scan/' },
+          title: {
+            jsonTemplate: 'Chapitre {{num}} - {{title}}',
+            decodeHtmlEntities: true,
+            replace: [
+              { pattern: '\\s*-\\s*$', replacement: '' },
+              { pattern: '^(Chapitre\\s+\\S+)\\s*-\\s*\\1$', replacement: '$1', flags: 'i' },
+            ],
+          },
+          url: {
+            jsonPath: 'slug',
+            replace: [
+              { pattern: '^/?\\??scan/', replacement: '' },
+              { pattern: '^/+', replacement: '' },
+            ],
+            prefix: '{{baseUrl}}/scan/',
+          },
           date: { jsonPath: 'time' },
           chapterNumber: { jsonPath: 'num' },
         },
       },
       pages: {
-        request: { method: 'GET', url: '{{baseUrl}}/api/v1/scan?slug={{chapterSlug}}', responseType: 'json' },
+        request: {
+          method: 'GET',
+          url: '{{baseUrl}}/api/v1/scan',
+          queryParams: { slug: '{{chapterSlug}}' },
+          responseType: 'json',
+        },
         numberedPages: {
           countJsonPath: 'pageNumbers',
           baseUrlJsonPath: 'pagesBaseUrl',
           padStart: 2,
-          extension: '.webp',
+          extension: 'webp',
           stripSuffixes: ['_b'],
           stripTokensFromScript: {
             url: '{{baseUrl}}/includes/components/js/reader.js',
@@ -1854,6 +2109,279 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
             ...(fallbackSalts.length > 0 ? { fallbackTokens: fallbackSalts } : {}),
           },
         },
+      },
+    };
+  },
+
+  mangasoriginesfr: (meta) => ({
+    id: meta.id,
+    name: meta.name,
+    lang: meta.lang,
+    baseUrl: meta.baseUrl,
+    ...(meta.nsfw ? { nsfw: true } : {}),
+    popular: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/wp/oeuvres',
+        headers: { Referer: '{{baseUrl}}/' },
+        responseType: 'json',
+      },
+      itemsPath: 's',
+      excludeIf: { field: '5', equals: 3 },
+      clientSort: [
+        { field: '7', direction: 'desc' },
+        { field: '8', direction: 'desc' },
+      ],
+      clientPaginate: true,
+      pageSize: 36,
+      fields: {
+        title: { jsonPath: '1' },
+        url: { jsonPath: '2', prefix: '{{baseUrl}}/manga/', suffix: '/' },
+        cover: {
+          jsonPath: '3',
+          replace: [{ pattern: '^(?!https?://|/)', replacement: '/i/w/' }],
+          absoluteUrl: true,
+        },
+      },
+    },
+    latest: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/wp/oeuvres',
+        headers: { Referer: '{{baseUrl}}/' },
+        responseType: 'json',
+      },
+      itemsPath: 's',
+      excludeIf: { field: '5', equals: 3 },
+      clientSort: [{ field: '12', direction: 'desc' }],
+      clientPaginate: true,
+      pageSize: 36,
+      fields: {
+        title: { jsonPath: '1' },
+        url: { jsonPath: '2', prefix: '{{baseUrl}}/manga/', suffix: '/' },
+        cover: {
+          jsonPath: '3',
+          replace: [{ pattern: '^(?!https?://|/)', replacement: '/i/w/' }],
+          absoluteUrl: true,
+        },
+      },
+    },
+    search: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/wp/oeuvres',
+        headers: { Referer: '{{baseUrl}}/' },
+        responseType: 'json',
+      },
+      itemsPath: 's',
+      excludeIf: { field: '5', equals: 3 },
+      clientFilterFields: ['1', '13'],
+      clientSort: [
+        { field: '7', direction: 'desc' },
+        { field: '8', direction: 'desc' },
+      ],
+      clientPaginate: true,
+      pageSize: 36,
+      fields: {
+        title: { jsonPath: '1' },
+        url: { jsonPath: '2', prefix: '{{baseUrl}}/manga/', suffix: '/' },
+        cover: {
+          jsonPath: '3',
+          replace: [{ pattern: '^(?!https?://|/)', replacement: '/i/w/' }],
+          absoluteUrl: true,
+        },
+      },
+    },
+    mangaDetails: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/wp/fiche/{{mangaSlug}}',
+        headers: { Referer: '{{mangaUrl}}' },
+        responseType: 'json',
+      },
+      fields: {
+        title: { jsonPath: 's.t' },
+        cover: {
+          jsonPath: 's.couv',
+          replace: [{ pattern: '^(?!https?://|/)', replacement: '/i/w/' }],
+          absoluteUrl: true,
+        },
+        author: { jsonPath: 's.auteurs', joinAll: ', ' },
+        artist: { jsonPath: 's.artistes', joinAll: ', ' },
+        description: {
+          jsonPath: 's.synopsis',
+          replace: [{ pattern: '\\r\\n', replacement: '\n' }],
+        },
+        genres: { jsonPath: 's.genres', joinAll: ', ' },
+        altTitles: {
+          jsonPath: 's.autres',
+          replace: [{ pattern: '\\|', replacement: ';' }],
+        },
+        status: { jsonPath: 's.statut' },
+      },
+      statusMap: {
+        'on-going': 'ongoing',
+        end: 'completed',
+        completed: 'completed',
+        'on-hold': 'hiatus',
+        canceled: 'cancelled',
+      },
+    },
+    chapters: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/wp/fiche/{{mangaSlug}}',
+        headers: { Referer: '{{mangaUrl}}' },
+        responseType: 'json',
+      },
+      itemsPath: 's.chapitres',
+      fields: {
+        title: {
+          jsonTemplate: '{{nom}} - {{ext}}',
+          replace: [{ pattern: '\\s*-\\s*$', replacement: '' }],
+        },
+        url: { jsonTemplate: '{{baseUrl}}/manga/{{mangaSlug}}/{{slug}}/' },
+        date: { jsonPath: 'date' },
+      },
+    },
+    pages: {
+      request: {
+        method: 'GET',
+        url: '{{baseUrl}}/wp/chapitre/{{chapterParentSlug}}/{{chapterSlug}}',
+        headers: { Referer: '{{chapterUrl}}' },
+        responseType: 'json',
+      },
+      itemsPath: 'pages',
+      imageUrl: { jsonPath: 'u', absoluteUrl: true },
+    },
+  }),
+
+  astralmanga: (meta) => {
+    let cdnUrl = '';
+    try {
+      const host = new URL(meta.baseUrl).hostname.replace(/^www\./i, '');
+      cdnUrl = `https://cdn.${host}`;
+    } catch {
+      cdnUrl = meta.baseUrl;
+    }
+    return {
+      id: meta.id,
+      name: meta.name,
+      lang: meta.lang,
+      baseUrl: meta.baseUrl,
+      ...(meta.nsfw ? { nsfw: true } : {}),
+      vars: { cdnUrl },
+      warmupUrl: '{{baseUrl}}/api/mangas?pageSize=1',
+      popular: {
+        request: {
+          method: 'GET',
+          url: '{{baseUrl}}/api/mangas?page={{page}}&pageSize=12&sortBy=note&sortOrder=desc',
+          responseType: 'json',
+        },
+        itemsPath: 'mangas',
+        fields: {
+          title: { jsonPath: 'title' },
+          url: { jsonPath: 'urlId', prefix: '{{baseUrl}}/manga/' },
+          cover: {
+            jsonPath: 'cover.image.link',
+            replace: [{ pattern: '^s3:/?', replacement: '' }],
+            prefix: '{{vars.cdnUrl}}/',
+            absoluteUrl: true,
+          },
+        },
+        hasNextPageCalc: { totalPath: 'total', pageSize: 12 },
+      },
+      latest: {
+        request: { method: 'GET', url: '{{baseUrl}}' },
+        itemSelector: 'h2:contains(Dernières sorties) + div > div',
+        fields: {
+          title: {
+            selector: ['a[href^="/manga/"]:not(:has(img))', 'a.text-lg[href^="/manga/"]'],
+          },
+          url: {
+            selector: ['a[href^="/manga/"]:not(:has(img))', 'a.text-lg[href^="/manga/"]'],
+            attr: 'href',
+            absoluteUrl: true,
+          },
+          cover: { selector: 'img', attr: ['srcset', 'src', 'data-src'], absoluteUrl: true },
+        },
+      },
+      search: {
+        request: {
+          method: 'GET',
+          url: '{{baseUrl}}/api/mangas',
+          queryParams: { page: '{{page}}', pageSize: '12', query: '{{query}}' },
+          responseType: 'json',
+        },
+        itemsPath: 'mangas',
+        fields: {
+          title: { jsonPath: 'title' },
+          url: { jsonPath: 'urlId', prefix: '{{baseUrl}}/manga/' },
+          cover: {
+            jsonPath: 'cover.image.link',
+            replace: [{ pattern: '^s3:/?', replacement: '' }],
+            prefix: '{{vars.cdnUrl}}/',
+            absoluteUrl: true,
+          },
+        },
+        hasNextPageCalc: { totalPath: 'total', pageSize: 12 },
+      },
+      mangaDetails: {
+        request: {
+          method: 'GET',
+          url: '{{mangaUrl}}',
+          responseType: 'nextjs-flight',
+          flightMatchKeys: ['urlId', 'chapters', 'authors'],
+        },
+        fields: {
+          title: { jsonPath: 'title' },
+          cover: {
+            jsonPath: 'cover.image.link',
+            replace: [{ pattern: '^s3:/?', replacement: '' }],
+            prefix: '{{vars.cdnUrl}}/',
+            absoluteUrl: true,
+          },
+          author: { jsonPath: 'authors', joinAll: ', ' },
+          artist: { jsonPath: 'artists', joinAll: ', ' },
+          description: { jsonPath: 'description' },
+          genres: { jsonPath: 'genres', joinAll: ', ' },
+          status: { jsonPath: 'status' },
+        },
+        statusMap: {
+          on_going: 'ongoing',
+          completed: 'completed',
+          paused: 'hiatus',
+          aborted: 'cancelled',
+        },
+      },
+      chapters: {
+        request: {
+          method: 'GET',
+          url: '{{mangaUrl}}',
+          responseType: 'nextjs-flight',
+          flightMatchKeys: ['urlId', 'chapters', 'authors'],
+        },
+        itemsPath: 'chapters',
+        fields: {
+          title: {
+            jsonTemplate: 'Chapitre {{orderId}} - {{name}}',
+            replace: [{ pattern: '\\s*-\\s*$', replacement: '' }],
+          },
+          url: { jsonTemplate: '{{baseUrl}}/manga/{{mangaSlug}}/chapter/{{id}}' },
+          date: { jsonPath: 'publishDate' },
+          chapterNumber: { jsonPath: 'orderId' },
+        },
+      },
+      pages: {
+        request: {
+          method: 'GET',
+          url: '{{chapterUrl}}',
+          responseType: 'nextjs-flight',
+          flightMatchKeys: ['orderId', 'images', 'mangaId'],
+        },
+        itemsPath: 'images',
+        sortByField: 'orderId',
+        imageUrl: { jsonPath: 'link', absoluteUrl: true },
       },
     };
   },
@@ -2106,7 +2634,7 @@ export const FRENCH_CUSTOM_RECIPES: Record<string, CustomRecipeFactory> = {
       fields: {
         title: { selector: 'a.text-truncate', replace: [{ pattern: '^\\[Partenaire\\]\\s*', replacement: '' }] },
         url: { selector: 'a.text-truncate', attr: 'href', absoluteUrl: true },
-        cover: { selector: 'img.attachment-thumbnail', attr: ['data-src', 'src'], absoluteUrl: true },
+        cover: { selector: 'img.attachment-thumbnail', attr: ['data-srcset', 'srcset', 'data-src', 'src'], absoluteUrl: true },
       },
     },
     search: {
@@ -2377,6 +2905,21 @@ export function buildThemeSourceConfig(
       request: { method: 'GET', url: '{{baseUrl}}/?page={{page}}' },
       itemSelector:
         'section:has(h2:containsOwn(Chapitres récents)) div#card-real, section:has(h2:containsOwn(Recent Chapters)) div#card-real, div#card-real',
+    };
+  }
+
+  // Surcharges Iken (ex: VortexScans chapterPagesFromHtml = true)
+  if (themeId === 'iken' && /chapterPagesFromHtml\s*=\s*true/.test(ktContent)) {
+    config.pages = {
+      request: {
+        method: 'GET',
+        url: '{{chapterUrl}}',
+      },
+      itemSelector: 'img[data-reader-page-image], .comic-images-wrapper img',
+      imageUrl: {
+        attr: ['data-src', 'src'],
+        absoluteUrl: true,
+      },
     };
   }
 

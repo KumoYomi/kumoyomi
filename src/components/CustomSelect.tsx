@@ -145,7 +145,7 @@ export function CustomSelect<T extends string = string>({
         aria-controls={open ? listboxId : undefined}
         onClick={() => setOpen((prev) => !prev)}
         onKeyDown={handleTriggerKeyDown}
-        className={`flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--ky-border)] bg-[var(--ky-surface-2)] font-medium text-[var(--ky-text)] transition hover:border-[var(--ky-border-strong)] hover:bg-[var(--ky-surface-hover)] focus:border-[var(--ky-accent-ring)] focus:outline-none focus:ring-2 focus:ring-[var(--ky-accent-soft)] disabled:cursor-not-allowed disabled:opacity-50 ${paddingClass} ${buttonClassName}`}
+        className={`flex w-full items-center justify-between gap-2 rounded-full bg-[var(--ky-surface-2)] font-medium text-[var(--ky-text)] transition-all duration-200 hover:bg-[var(--ky-surface-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--ky-accent-soft)] disabled:cursor-not-allowed disabled:opacity-50 ${paddingClass} ${buttonClassName}`}
       >
         <span className="flex min-w-0 items-center gap-2 truncate">
           {selectedOption?.icon}
@@ -182,9 +182,9 @@ export function CustomSelect<T extends string = string>({
                   onChange(opt.value);
                   setOpen(false);
                 }}
-                className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition ${
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors ${
                   isSelected
-                    ? 'ky-pill-active font-semibold'
+                    ? 'ky-option-active font-semibold'
                     : isFocused
                       ? 'bg-[var(--ky-surface-hover)] text-[var(--ky-text-heading)]'
                       : 'text-[var(--ky-text-secondary)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
@@ -196,7 +196,7 @@ export function CustomSelect<T extends string = string>({
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {opt.badge && (
-                    <span className="rounded-md bg-black/20 px-1.5 py-0.5 font-mono text-[10px] opacity-80">
+                    <span className="ky-badge rounded-full px-1.5 py-0.5 font-mono text-[10px] font-medium">
                       {opt.badge}
                     </span>
                   )}

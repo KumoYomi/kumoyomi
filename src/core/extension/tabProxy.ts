@@ -5,19 +5,13 @@ import {
   type TabProxyFetchResult,
 } from '@/src/core/extension/browserBridge';
 import { ensureCrossSubdomainCorsDnrRule } from '@/src/core/extension/dnrRules';
-
-const CHALLENGE_TITLE_MARKERS = [
-  'just a moment',
-  'un instant',
-  'attention required',
-  'checking your browser',
-  'ddos-guard',
-];
+import {
+  isCloudflareChallengeResponse,
+  looksLikeCloudflareChallengeTitle,
+} from '@/src/core/parser/cloudflareDetect';
 
 export function looksLikeChallengeTitle(title?: string): boolean {
-  if (!title) return false;
-  const lower = title.toLowerCase();
-  return CHALLENGE_TITLE_MARKERS.some((m) => lower.includes(m));
+  return looksLikeCloudflareChallengeTitle(title);
 }
 
 function matchTabToTarget(
@@ -129,24 +123,11 @@ async function ensureTabAwakeAndComplete(
 }
 
 function isTabResultCloudflare(result: TabProxyFetchResult): boolean {
-  const status = result.status ?? 0;
-  const headers = result.headers ?? {};
-  if (headers['cf-mitigated']?.toLowerCase() === 'challenge') {
-    return true;
-  }
-  if (status === 403 || status === 503 || status === 429) {
-    const lower = (result.bodyText ?? '').toLowerCase();
-    return (
-      lower.includes('<title>just a moment...</title>') ||
-      lower.includes('<title>un instant...</title>') ||
-      lower.includes('challenges.cloudflare.com') ||
-      lower.includes('/cdn-cgi/challenge-platform/') ||
-      lower.includes('cf-browser-verification') ||
-      lower.includes('enable javascript and cookies to continue') ||
-      lower.includes('_cf_chl_opt')
-    );
-  }
-  return false;
+  return isCloudflareChallengeResponse(
+    result.status ?? 0,
+    result.headers ?? {},
+    result.bodyText ?? '',
+  );
 }
 
 async function inPageFetchExecutor(params: {
@@ -180,12 +161,12 @@ async function inPageFetchExecutor(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), params.timeoutMs);
 
-  const runFetch = (cacheMode: RequestCache) =>
+  const runFetch = (cacheMode: RequestCache, credentials: RequestCredentials = 'include') =>
     fetch(params.url, {
       method: params.method,
       headers: cleanHeaders,
       body: params.body,
-      credentials: 'include',
+      credentials,
       cache: cacheMode,
       signal: controller.signal,
     });
@@ -193,13 +174,33 @@ async function inPageFetchExecutor(params: {
   try {
     let response: Response;
     try {
-      response = await runFetch('default');
+      response = await runFetch('default', 'include');
     } catch (firstErr) {
       // Si Chrome avait mis en cache une réponse opaque sans CORS via <img>, retente avec reload
       if (params.isCrossOrigin && firstErr instanceof TypeError) {
-        response = await runFetch('reload');
+        try {
+          response = await runFetch('reload', 'include');
+        } catch {
+          response = await runFetch('reload', 'omit');
+        }
       } else {
         throw firstErr;
+      }
+    }
+
+    if (
+      params.responseMode === 'base64' &&
+      params.isCrossOrigin &&
+      !response.ok &&
+      (response.status === 403 || response.status === 500)
+    ) {
+      try {
+        const omitRes = await runFetch('no-store', 'omit');
+        if (omitRes.ok) {
+          response = omitRes;
+        }
+      } catch {
+        // Keep original response
       }
     }
 
@@ -284,8 +285,8 @@ export async function proxyFetchInOpenTab(
 
   for (const tab of candidates) {
     const isCrossOrigin = !tab.exactOrigin;
-    if (isCrossOrigin) {
-      await ensureCrossSubdomainCorsDnrRule(targetHost, tab.tabOrigin);
+    if (isCrossOrigin || request.refererUrl) {
+      await ensureCrossSubdomainCorsDnrRule(targetHost, tab.tabOrigin, request.refererUrl);
     }
 
     const payload = {
@@ -314,7 +315,16 @@ export async function proxyFetchInOpenTab(
       let firstResult: TabProxyFetchResult | undefined;
       try {
         firstResult = await runExec();
-      } catch {
+      } catch (execErr) {
+        const msg = execErr instanceof Error ? execErr.message : String(execErr ?? '');
+        if (/missing host permission|cannot access contents|permission/i.test(msg)) {
+          return {
+            foundTab: true,
+            ok: false,
+            status: 403,
+            error: 'Missing host permission',
+          };
+        }
         // Tab may be mid-move between windows or waking up; settle once and retry.
         await new Promise((r) => setTimeout(r, 250));
         await ensureTabAwakeAndComplete(tab.id, false, 'loading');
@@ -328,7 +338,16 @@ export async function proxyFetchInOpenTab(
       }
 
       return firstResult;
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      if (/missing host permission|cannot access contents|permission/i.test(msg)) {
+        return {
+          foundTab: true,
+          ok: false,
+          status: 403,
+          error: 'Missing host permission',
+        };
+      }
       // Tab inaccessible or closed: try next candidate
     }
   }

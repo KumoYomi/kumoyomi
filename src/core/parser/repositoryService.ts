@@ -1,6 +1,10 @@
 import { db, hashStableId } from '@/src/core/db/db';
+import { syncUnreadNewBadge } from '@/src/core/db/mangaRepository';
 import { sendBackgroundMessage } from '@/src/core/extension/browserBridge';
-import { BUILT_IN_KEIYOUSHI_TEMPLATES } from '@/src/core/parser/keiyoushiThemes';
+import {
+  BUILT_IN_KEIYOUSHI_TEMPLATES,
+  FRENCH_CUSTOM_RECIPES,
+} from '@/src/core/parser/keiyoushiThemes';
 import {
   resolveSourceWithTemplates,
   validateRawSourceConfig,
@@ -9,6 +13,13 @@ import {
 } from '@/src/core/parser/validator';
 import type { InstalledSourceRecord, RepositoryRecord, TemplateRecord } from '@/src/core/types/manga';
 import type { RawSourceConfig, SourceTemplateConfig } from '@/src/core/types/source';
+
+export const LOCAL_IMPORTS_REPO_ID = 'repo_local_imports';
+const LEGACY_LOCAL_MANUAL_REPO_ID = 'local_manual';
+
+export function isManualLocalRepoId(repoId: string | undefined): boolean {
+  return repoId === LOCAL_IMPORTS_REPO_ID || repoId === LEGACY_LOCAL_MANUAL_REPO_ID;
+}
 
 async function buildBaseTemplateMap(): Promise<Map<string, SourceTemplateConfig>> {
   const map = new Map<string, SourceTemplateConfig>(
@@ -67,6 +78,100 @@ export async function syncAllSourceRulesToBackground(): Promise<void> {
     type: 'SYNC_SOURCE_RULES',
     sources: sources.filter((s) => s.enabled).map((s) => ({ baseUrl: s.baseUrl })),
   });
+}
+
+/**
+ * Upgrades already-installed sources whose upstream domain permanently migrated
+ * (e.g. bluesolo.org -> MangaDex group API) so existing users don't have to re-import manually.
+ */
+export async function migrateLegacyInstalledSources(): Promise<number> {
+  const sources = await db.sources.toArray();
+  const bluesoloRecipe = FRENCH_CUSTOM_RECIPES.bluesolo;
+  if (!bluesoloRecipe) return 0;
+
+  const updates: InstalledSourceRecord[] = [];
+  const templateMap = await buildBaseTemplateMap();
+  const now = Date.now();
+
+  for (const src of sources) {
+    const cleanHost = (() => {
+      try {
+        return new URL(src.baseUrl).hostname.toLowerCase();
+      } catch {
+        return '';
+      }
+    })();
+    const isLegacyBlueSoloHost =
+      cleanHost === 'bluesolo.org' || cleanHost === 'www.bluesolo.org';
+    const isBlueSoloId = src.id === 'bluesolo' || src.id === 'bluesolo-fr' || src.name.toLowerCase().includes('blue solo');
+    const popularCoverTpl = src.resolvedConfig?.popular?.fields?.cover?.jsonTemplate ?? '';
+    const detailCoverTpl = src.resolvedConfig?.mangaDetails?.fields?.cover?.jsonTemplate ?? '';
+    const hasLowResBlueSoloCover =
+      isBlueSoloId &&
+      cleanHost === 'mangadex.org' &&
+      (popularCoverTpl.includes('.256.jpg') || detailCoverTpl.includes('.512.jpg'));
+
+    if (isLegacyBlueSoloHost || hasLowResBlueSoloCover) {
+      const nextRaw = validateRawSourceConfig(
+        bluesoloRecipe(
+          {
+            slug: 'bluesolo',
+            id: src.id,
+            name: src.name,
+            lang: src.lang,
+            baseUrl: src.baseUrl,
+            iconUrl: src.resolvedConfig?.iconUrl ?? src.rawConfig?.iconUrl,
+            nsfw: Boolean(src.resolvedConfig?.nsfw ?? src.rawConfig?.nsfw),
+          },
+          '',
+        ),
+      );
+      const nextResolved = resolveSourceWithTemplates(nextRaw, templateMap);
+      updates.push({
+        ...src,
+        baseUrl: nextResolved.baseUrl,
+        extendsId: nextResolved.extends,
+        rawConfig: nextRaw,
+        resolvedConfig: nextResolved,
+        updatedAt: now,
+      });
+      continue;
+    }
+
+    const isBigSolo =
+      cleanHost === 'bigsolo.org' ||
+      cleanHost === 'www.bigsolo.org' ||
+      src.id.toLowerCase().includes('bigsolo');
+    if (
+      isBigSolo &&
+      src.rawConfig?.search &&
+      (!Array.isArray(src.rawConfig.search.clientFilterFields) ||
+        src.rawConfig.search.clientFilterFields.length === 0)
+    ) {
+      const nextRaw: RawSourceConfig = {
+        ...src.rawConfig,
+        search: {
+          ...src.rawConfig.search,
+          clientFilterFields: ['title', 'alt_titles', 'slug', 'author'],
+          clientPaginate: true,
+          pageSize: 36,
+        },
+      };
+      const nextResolved = resolveSourceWithTemplates(nextRaw, templateMap);
+      updates.push({
+        ...src,
+        rawConfig: nextRaw,
+        resolvedConfig: nextResolved,
+        updatedAt: now,
+      });
+    }
+  }
+
+  if (updates.length > 0) {
+    await db.sources.bulkPut(updates);
+    await syncAllSourceRulesToBackground();
+  }
+  return updates.length;
 }
 
 export async function addOrRefreshRepositoryByUrl(rawInputUrl: string): Promise<{
@@ -176,7 +281,7 @@ export async function importLocalJsonConfig(
 
   const obj = parsed as Record<string, unknown>;
   const now = Date.now();
-  const localRepoId = 'repo_local_imports';
+  const localRepoId = LOCAL_IMPORTS_REPO_ID;
 
   const templateMap = await buildBaseTemplateMap();
 
@@ -312,6 +417,7 @@ export async function removeRepository(repoId: string): Promise<void> {
     },
   );
   await syncAllSourceRulesToBackground();
+  void syncUnreadNewBadge().catch(() => {});
 }
 
 export async function removeSource(sourceId: string): Promise<void> {
@@ -322,18 +428,20 @@ export async function removeSource(sourceId: string): Promise<void> {
       const existing = await db.sources.get(sourceId);
       await db.sources.delete(sourceId);
       await deleteOfflineForSources([sourceId]);
-      if (existing?.repoId === 'local_manual') {
+      if (existing?.repoId && isManualLocalRepoId(existing.repoId)) {
+        const repoId = existing.repoId;
         const [remSources, remTemplates] = await Promise.all([
-          db.sources.where('repoId').equals('local_manual').count(),
-          db.templates.where('repoId').equals('local_manual').count(),
+          db.sources.where('repoId').equals(repoId).count(),
+          db.templates.where('repoId').equals(repoId).count(),
         ]);
         if (remSources === 0 && remTemplates === 0) {
-          await db.repositories.delete('local_manual');
+          await db.repositories.delete(repoId);
         }
       }
     },
   );
   await syncAllSourceRulesToBackground();
+  void syncUnreadNewBadge().catch(() => {});
 }
 
 export async function setSourceEnabled(sourceId: string, enabled: boolean): Promise<void> {

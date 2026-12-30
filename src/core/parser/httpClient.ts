@@ -6,6 +6,8 @@ import {
   notifyCloudflareDomainUnlocked,
   requestTabProxyFetch,
 } from '@/src/core/extension/browserBridge';
+import { isCloudflareChallengeResponse } from '@/src/core/parser/cloudflareDetect';
+import { parseHtmlDocument } from '@/src/core/parser/domParser';
 import type {
   RequestConfig,
   ResponseType,
@@ -174,6 +176,11 @@ export function interpolateTemplate(template: string, variables: TemplateVariabl
       const idx = Number.parseInt(segMatch[2] ?? '0', 10);
       return (segMatch[1] === 'manga' ? mangaSegs[idx] : chapterSegs[idx]) ?? '';
     }
+    const offsetMatch = /^offset:(\d+)$/.exec(key);
+    if (offsetMatch) {
+      const pageSize = Number.parseInt(offsetMatch[1] ?? '20', 10);
+      return String(Math.max(0, page - 1) * pageSize);
+    }
     return replacements[key] ?? '';
   });
 }
@@ -200,24 +207,7 @@ export function clearTabProxyCache(): void {
 }
 
 export function isCloudflareResponse(status: number, headers: Headers, bodyText: string): boolean {
-  if (headers.get('cf-mitigated')?.toLowerCase() === 'challenge') {
-    return true;
-  }
-  if (status === 403 || status === 503 || status === 429) {
-    const lower = bodyText.toLowerCase();
-    if (
-      lower.includes('<title>just a moment...</title>') ||
-      lower.includes('<title>un instant...</title>') ||
-      lower.includes('challenges.cloudflare.com') ||
-      lower.includes('/cdn-cgi/challenge-platform/') ||
-      lower.includes('cf-browser-verification') ||
-      lower.includes('enable javascript and cookies to continue') ||
-      lower.includes('_cf_chl_opt')
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return isCloudflareChallengeResponse(status, headers, bodyText);
 }
 
 export interface FetchedResponse {
@@ -471,7 +461,8 @@ function prepareSourceRequest(
   const url = urlObj.toString();
   const responseType = reqConfig.responseType ?? 'html';
   const scriptKey = JSON.stringify(reqConfig.scriptJson ?? null);
-  const cacheKey = `${method} ${url}\n${serializedHeaders}\n${body ?? ''}\n${scriptKey}`;
+  const flightKey = JSON.stringify(reqConfig.flightMatchKeys ?? null);
+  const cacheKey = `${method} ${url}\n${responseType}\n${serializedHeaders}\n${body ?? ''}\n${scriptKey}\n${flightKey}`;
 
   return {
     url,
@@ -502,7 +493,7 @@ export function extractJsonFromHtmlScript(
   cfg: ScriptJsonExtractionConfig,
   sourceName: string,
 ): unknown {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const doc = parseHtmlDocument(html);
   const scripts = cfg.selector
     ? Array.from(doc.querySelectorAll(cfg.selector))
     : Array.from(doc.querySelectorAll('script'));
@@ -538,10 +529,13 @@ function collectMatchingObjects(
   node: unknown,
   requiredKeys: string[],
   out: unknown[],
+  seen = new WeakSet<object>(),
 ): void {
   if (!node || typeof node !== 'object') return;
+  if (seen.has(node)) return;
+  seen.add(node);
   if (Array.isArray(node)) {
-    for (const item of node) collectMatchingObjects(item, requiredKeys, out);
+    for (const item of node) collectMatchingObjects(item, requiredKeys, out, seen);
     return;
   }
   const rec = node as Record<string, unknown>;
@@ -552,7 +546,7 @@ function collectMatchingObjects(
     out.push(rec);
   }
   for (const val of Object.values(rec)) {
-    collectMatchingObjects(val, requiredKeys, out);
+    collectMatchingObjects(val, requiredKeys, out, seen);
   }
 }
 
@@ -566,6 +560,15 @@ function unescapeNextJsChunk(rawEscaped: string): string {
       .replace(/\\n/g, '\n')
       .replace(/\\t/g, '\t');
   }
+}
+
+function decodeBase64Utf8(b64: string): string {
+  const bin = atob(b64.replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder('utf-8').decode(bytes);
 }
 
 function scanJsonValuesInText(text: string): unknown[] {
@@ -622,28 +625,421 @@ function scanJsonValuesInText(text: string): unknown[] {
   return results;
 }
 
+const FLIGHT_UNRESOLVED = Symbol('flight_unresolved');
+
+function parseFlightJsonAt(
+  body: string,
+  start: number,
+): { value: unknown; end: number; ok: boolean } {
+  if (start >= body.length) return { value: undefined, end: start, ok: false };
+  const first = body[start];
+
+  if (first === '{' || first === '[') {
+    const open = first;
+    const close = open === '{' ? '}' : ']';
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+    for (let i = start; i < body.length; i += 1) {
+      const c = body[i];
+      if (inStr) {
+        if (escaped) {
+          escaped = false;
+        } else if (c === '\\') {
+          escaped = true;
+        } else if (c === '"') {
+          inStr = false;
+        }
+        continue;
+      }
+      if (c === '"') {
+        inStr = true;
+      } else if (c === open) {
+        depth += 1;
+      } else if (c === close) {
+        depth -= 1;
+        if (depth === 0) {
+          const end = i + 1;
+          try {
+            return { value: JSON.parse(body.slice(start, end)), end, ok: true };
+          } catch {
+            return { value: undefined, end, ok: false };
+          }
+        }
+      }
+    }
+    return { value: undefined, end: body.length, ok: false };
+  }
+
+  if (first === '"') {
+    let escaped = false;
+    for (let i = start + 1; i < body.length; i += 1) {
+      const c = body[i];
+      if (escaped) {
+        escaped = false;
+      } else if (c === '\\') {
+        escaped = true;
+      } else if (c === '"') {
+        const end = i + 1;
+        try {
+          return { value: JSON.parse(body.slice(start, end)), end, ok: true };
+        } catch {
+          return { value: undefined, end, ok: false };
+        }
+      }
+    }
+    return { value: undefined, end: body.length, ok: false };
+  }
+
+  if (
+    first === '-' ||
+    first === 't' ||
+    first === 'f' ||
+    first === 'n' ||
+    (first !== undefined && first >= '0' && first <= '9')
+  ) {
+    const nl = body.indexOf('\n', start);
+    const end = nl === -1 ? body.length : nl;
+    const slice = body.slice(start, end).trim();
+    try {
+      return { value: JSON.parse(slice), end, ok: true };
+    } catch {
+      return { value: undefined, end, ok: false };
+    }
+  }
+
+  return { value: undefined, end: start, ok: false };
+}
+
+function walkFlightRefSegment(value: unknown, segment: string): unknown {
+  if (!value || typeof value !== 'object') return FLIGHT_UNRESOLVED;
+  if (Array.isArray(value)) {
+    if (value.length >= 4 && value[0] === '$') {
+      if (segment === 'type') return value[1];
+      if (segment === 'key') return value[2];
+      if (segment === 'props') return value[3];
+    }
+    if (/^\d+$/.test(segment)) {
+      const idx = Number.parseInt(segment, 10);
+      return idx < value.length ? value[idx] : FLIGHT_UNRESOLVED;
+    }
+    return FLIGHT_UNRESOLVED;
+  }
+  const rec = value as Record<string, unknown>;
+  return Object.prototype.hasOwnProperty.call(rec, segment) ? rec[segment] : FLIGHT_UNRESOLVED;
+}
+
+interface FlightResolverContext {
+  chunkCache: Map<string, string>;
+  modelCache: Map<string, unknown>;
+  modelMemo: Map<string, unknown>;
+  nodeMemo: WeakMap<object, unknown>;
+  activeNodes: WeakSet<object>;
+}
+
+function resolveFlightModelRef(
+  reference: string,
+  ctx: FlightResolverContext,
+  resolving: Set<string>,
+): unknown {
+  const segments = reference.split(':');
+  const id = segments[0] ?? '';
+  if (!id) return FLIGHT_UNRESOLVED;
+
+  if (segments.length === 1 && ctx.chunkCache.has(id)) {
+    return ctx.chunkCache.get(id);
+  }
+
+  if (ctx.modelMemo.has(reference)) {
+    return ctx.modelMemo.get(reference);
+  }
+
+  if (resolving.has(reference)) {
+    return FLIGHT_UNRESOLVED;
+  }
+
+  if (!ctx.modelCache.has(id)) {
+    return FLIGHT_UNRESOLVED;
+  }
+
+  const nextResolving = new Set(resolving);
+  nextResolving.add(reference);
+
+  let value: unknown = ctx.modelCache.get(id);
+  for (let i = 1; i < segments.length; i += 1) {
+    if (typeof value === 'string' && value.startsWith('$') && value.length >= 2) {
+      value = resolveFlightValue(value, ctx, nextResolving);
+    }
+    value = walkFlightRefSegment(value, segments[i]!);
+    if (value === FLIGHT_UNRESOLVED) return FLIGHT_UNRESOLVED;
+  }
+
+  if (value && typeof value === 'object' && ctx.activeNodes.has(value)) {
+    return FLIGHT_UNRESOLVED;
+  }
+
+  const resolved = resolveFlightValue(value, ctx, nextResolving);
+  if (resolved !== FLIGHT_UNRESOLVED) {
+    ctx.modelMemo.set(reference, resolved);
+  }
+  return resolved;
+}
+
+function resolveFlightMapRef(
+  id: string,
+  ctx: FlightResolverContext,
+  resolving: Set<string>,
+): unknown {
+  const memoKey = `$Q:${id}`;
+  if (ctx.modelMemo.has(memoKey)) return ctx.modelMemo.get(memoKey);
+  if (resolving.has(memoKey)) return FLIGHT_UNRESOLVED;
+
+  const rawEntries = ctx.modelCache.get(id);
+  if (!Array.isArray(rawEntries)) return FLIGHT_UNRESOLVED;
+
+  const nextResolving = new Set(resolving);
+  nextResolving.add(memoKey);
+  const resolvedEntries = resolveFlightValue(rawEntries, ctx, nextResolving);
+  if (!Array.isArray(resolvedEntries)) return FLIGHT_UNRESOLVED;
+
+  const out: Record<string, unknown> = {};
+  for (const pair of resolvedEntries) {
+    if (Array.isArray(pair) && pair.length >= 2) {
+      out[String(pair[0])] = pair[1];
+    }
+  }
+  ctx.modelMemo.set(memoKey, out);
+  return out;
+}
+
+function resolveFlightSetRef(
+  id: string,
+  ctx: FlightResolverContext,
+  resolving: Set<string>,
+): unknown {
+  const memoKey = `$W:${id}`;
+  if (ctx.modelMemo.has(memoKey)) return ctx.modelMemo.get(memoKey);
+  if (resolving.has(memoKey)) return FLIGHT_UNRESOLVED;
+
+  const rawValues = ctx.modelCache.get(id);
+  if (!Array.isArray(rawValues)) return FLIGHT_UNRESOLVED;
+
+  const nextResolving = new Set(resolving);
+  nextResolving.add(memoKey);
+  const resolved = resolveFlightValue(rawValues, ctx, nextResolving);
+  if (!Array.isArray(resolved)) return FLIGHT_UNRESOLVED;
+
+  ctx.modelMemo.set(memoKey, resolved);
+  return resolved;
+}
+
+function resolveFlightValue(
+  node: unknown,
+  ctx: FlightResolverContext,
+  resolving: Set<string>,
+): unknown {
+  if (typeof node === 'string') {
+    if (!node.startsWith('$') || node.length < 2) return node;
+    if (node === '$undefined') return null;
+    if (node === '$Infinity' || node === '$-Infinity' || node === '$NaN' || node === '$-0') {
+      return node.slice(1);
+    }
+    const tag = node[1];
+    if (tag === '$') return node.slice(1);
+    if (tag === 'D' || tag === 'n') return node.slice(2);
+    if (tag === 'Q') {
+      const resolved = resolveFlightMapRef(node.slice(2), ctx, resolving);
+      return resolved === FLIGHT_UNRESOLVED ? node : resolved;
+    }
+    if (tag === 'W') {
+      const resolved = resolveFlightSetRef(node.slice(2), ctx, resolving);
+      return resolved === FLIGHT_UNRESOLVED ? node : resolved;
+    }
+    if (tag === 'L' || tag === '@') {
+      const resolved = resolveFlightModelRef(node.slice(2), ctx, resolving);
+      return resolved === FLIGHT_UNRESOLVED ? node : resolved;
+    }
+    const resolved = resolveFlightModelRef(node.slice(1), ctx, resolving);
+    return resolved === FLIGHT_UNRESOLVED ? node : resolved;
+  }
+
+  if (!node || typeof node !== 'object') return node;
+
+  if (ctx.nodeMemo.has(node)) {
+    return ctx.nodeMemo.get(node);
+  }
+  if (ctx.activeNodes.has(node)) {
+    return node;
+  }
+
+  ctx.activeNodes.add(node);
+  try {
+    if (Array.isArray(node)) {
+      const resolvedArr = node.map((item) => resolveFlightValue(item, ctx, resolving));
+      ctx.nodeMemo.set(node, resolvedArr);
+      return resolvedArr;
+    }
+    const rec = node as Record<string, unknown>;
+    const resolvedObj: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rec)) {
+      resolvedObj[k] = resolveFlightValue(v, ctx, resolving);
+    }
+    ctx.nodeMemo.set(node, resolvedObj);
+    return resolvedObj;
+  } finally {
+    ctx.activeNodes.delete(node);
+  }
+}
+
+function parseFlightStream(body: string): {
+  chunkCache: Map<string, string>;
+  modelCache: Map<string, unknown>;
+  roots: unknown[];
+} {
+  const chunkCache = new Map<string, string>();
+  const modelCache = new Map<string, unknown>();
+  const roots: unknown[] = [];
+
+  let pos = 0;
+  while (pos < body.length) {
+    while (
+      pos < body.length &&
+      (body[pos] === '\n' || body[pos] === '\r' || body[pos] === ' ' || body[pos] === '\t')
+    ) {
+      pos += 1;
+    }
+    if (pos >= body.length) break;
+
+    let idEnd = pos;
+    while (idEnd < body.length) {
+      const code = body.charCodeAt(idEnd);
+      const isHex =
+        (code >= 48 && code <= 57) ||
+        (code >= 65 && code <= 70) ||
+        (code >= 97 && code <= 102);
+      if (!isHex) break;
+      idEnd += 1;
+    }
+
+    if (idEnd === pos || idEnd >= body.length || body[idEnd] !== ':') {
+      const nl = body.indexOf('\n', pos);
+      if (nl === -1) break;
+      pos = nl + 1;
+      continue;
+    }
+
+    const id = body.slice(pos, idEnd);
+    pos = idEnd + 1;
+    if (pos >= body.length) break;
+
+    // Binary UTF-8 text chunk: `T<hexByteLen>,<utf8Text>`
+    if (body[pos] === 'T') {
+      const commaIdx = body.indexOf(',', pos + 1);
+      const lenHex = commaIdx !== -1 ? body.slice(pos + 1, commaIdx) : '';
+      if (commaIdx !== -1 && /^[0-9a-fA-F]+$/.test(lenHex)) {
+        const byteLen = Number.parseInt(lenHex, 16);
+        pos = commaIdx + 1;
+        const start = pos;
+        let bytes = 0;
+        while (pos < body.length && bytes < byteLen) {
+          const code = body.charCodeAt(pos);
+          if (code < 0x80) {
+            bytes += 1;
+          } else if (code < 0x800) {
+            bytes += 2;
+          } else if (code >= 0xd800 && code <= 0xdbff && pos + 1 < body.length) {
+            bytes += 4;
+            pos += 1;
+          } else {
+            bytes += 3;
+          }
+          pos += 1;
+        }
+        const chunkContent = body.slice(start, pos);
+        chunkCache.set(id, chunkContent);
+        const trimmed = chunkContent.trim();
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+          try {
+            const parsed = JSON.parse(trimmed);
+            roots.push(parsed);
+            if (!modelCache.has(id)) {
+              modelCache.set(id, parsed);
+            }
+          } catch {
+            // Plain text T chunk
+          }
+        }
+        continue;
+      }
+    }
+
+    // Standard JSON model chunk (skipping non-JSON Flight opcodes like I[...], HL[...], E{...}, N...)
+    const parsed = parseFlightJsonAt(body, pos);
+    if (parsed.ok) {
+      modelCache.set(id, parsed.value);
+      roots.push(parsed.value);
+      pos = parsed.end;
+    } else {
+      const nl = body.indexOf('\n', pos);
+      if (nl === -1) break;
+      pos = nl + 1;
+    }
+  }
+
+  return { chunkCache, modelCache, roots };
+}
+
 /**
- * Extrait les objets JSON embarqués dans les chunks Next.js App Router (`self.__next_f.push([1,"..."])`).
+ * Extrait et résout les objets JSON embarqués dans les chunks Next.js App Router
+ * (`self.__next_f.push([1|3,"..."])` ou flux RSC brut `RSC: 1`).
  */
 export function extractNextJsFlightObjects(
   html: string,
   requiredKeys: string[] = [],
 ): unknown[] {
-  const pushRe = /self\.__next_f\.push\(\[\s*1\s*,\s*"((?:[^"\\]|\\.)*)"\s*\]\)/g;
+  const pushRe = /self\.__next_f\.push\(\[\s*([13])\s*,\s*"((?:[^"\\]|\\.)*)"\s*\]\)/g;
   const decodedParts: string[] = [];
   for (const match of html.matchAll(pushRe)) {
-    if (match[1]) {
-      decodedParts.push(unescapeNextJsChunk(match[1]));
+    const kind = match[1];
+    const raw = match[2];
+    if (!raw) continue;
+    const unescaped = unescapeNextJsChunk(raw);
+    if (kind === '1') {
+      decodedParts.push(unescaped);
+    } else if (kind === '3') {
+      try {
+        decodedParts.push(decodeBase64Utf8(unescaped));
+      } catch {
+        // Ignore malformed base64 chunk
+      }
     }
   }
-  const combined = decodedParts.length > 0 ? decodedParts.join('\n') : html;
-  const parsedRoots = scanJsonValuesInText(combined);
-  if (requiredKeys.length === 0) {
-    return parsedRoots;
+
+  const combined = decodedParts.length > 0 ? decodedParts.join('') : html;
+  const { chunkCache, modelCache, roots } = parseFlightStream(combined);
+
+  let resolvedRoots: unknown[];
+  if (roots.length > 0) {
+    const ctx: FlightResolverContext = {
+      chunkCache,
+      modelCache,
+      modelMemo: new Map<string, unknown>(),
+      nodeMemo: new WeakMap<object, unknown>(),
+      activeNodes: new WeakSet<object>(),
+    };
+    resolvedRoots = roots.map((root) => resolveFlightValue(root, ctx, new Set<string>()));
+  } else {
+    resolvedRoots = scanJsonValuesInText(combined);
   }
+
+  if (requiredKeys.length === 0) {
+    return resolvedRoots;
+  }
+
   const matched: unknown[] = [];
-  for (const root of parsedRoots) {
-    collectMatchingObjects(root, requiredKeys, matched);
+  const seen = new WeakSet<object>();
+  for (const root of resolvedRoots) {
+    collectMatchingObjects(root, requiredKeys, matched, seen);
   }
   return matched;
 }
@@ -699,12 +1095,20 @@ export async function fetchSourceResponse(
   } else if (responseType === 'json' || responseType === 'json-html') {
     if (reqConfig.scriptJson) {
       json = extractJsonFromHtmlScript(text, reqConfig.scriptJson, source.name);
+    } else if (responseType === 'json' && !text.trim()) {
+      json = [];
     } else {
       try {
         json = JSON.parse(text);
       } catch {
-        // Certains points de terminaison WP/HTML (ex: ScanReader admin-ajax) renvoient parfois du HTML brut au lieu de JSON
+        // Detect Cloudflare / HTML challenge pages served with HTTP 200 or 403 before throwing generic JSON error
         if (responseType === 'json') {
+          const looksHtmlOrCf =
+            isCloudflareResponse(response.status, response.headers, text) ||
+            /<html|<!doctype|attention required|just a moment|cloudflare/i.test(text.slice(0, 1500));
+          if (looksHtmlOrCf) {
+            throwCloudflareError(source, response.status, 'no_tab', url);
+          }
           throw new Error(`Invalid JSON response received from ${source.name}.`);
         }
       }

@@ -103,20 +103,16 @@ export function CloudflareBanner({
 
   return (
     <div
-      className={`rounded-xl border border-amber-500/30 bg-amber-500/10 ${
-        compact ? 'p-3' : 'p-4'
-      } text-amber-100`}
+      className={`ky-status-warning rounded-xl border ${compact ? 'p-3' : 'p-4'}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 rounded-lg bg-amber-500/20 p-2 text-amber-300">
+          <div className="mt-0.5 rounded-lg border border-current/20 bg-current/10 p-2">
             <ShieldAlert className="h-4 w-4" />
           </div>
           <div className="space-y-1">
-            <p className="text-sm font-semibold text-amber-200">
-              {t('cf.title', { source: sourceName })}
-            </p>
-            <p className="text-xs leading-relaxed text-amber-200/80">
+            <p className="text-sm font-semibold">{t('cf.title', { source: sourceName })}</p>
+            <p className="text-xs leading-relaxed opacity-85">
               {verifyingPopup ? t('cf.descPopup') : waitingUnlock ? t('cf.descTab') : t('cf.descIdle')}
             </p>
           </div>
@@ -127,7 +123,7 @@ export function CloudflareBanner({
             type="button"
             disabled={verifyingPopup}
             onClick={() => void handleOpenPopup()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:opacity-60"
+            className="ky-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-60"
           >
             {verifyingPopup ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -142,7 +138,7 @@ export function CloudflareBanner({
               if (onRetry) setWaitingUnlock(true);
               void openExternalTab(url);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-100 transition hover:bg-amber-500/20"
+            className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium"
             title={t('cf.openTabTitle')}
           >
             <ExternalLink className="h-3.5 w-3.5" />
@@ -155,7 +151,7 @@ export function CloudflareBanner({
                 setWaitingUnlock(false);
                 onRetry();
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-zinc-900/70 px-3 py-1.5 text-xs font-medium text-amber-100 transition hover:bg-zinc-800"
+              className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               {t('common.retry')}
@@ -170,7 +166,7 @@ export function CloudflareBanner({
               setDismissed(true);
               onDismiss?.();
             }}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-amber-400/20 text-amber-200/70 transition hover:bg-amber-500/20 hover:text-amber-100"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-current/20 opacity-80 transition-opacity hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>

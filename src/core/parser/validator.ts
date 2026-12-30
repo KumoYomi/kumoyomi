@@ -150,6 +150,8 @@ function mergeChaptersConfig(
       override?.objectEntriesKeyField ?? base?.objectEntriesKeyField,
     itemsPath: override?.itemsPath ?? base?.itemsPath,
     itemSelector: override?.itemSelector ?? base?.itemSelector,
+    excludeIf: override?.excludeIf ?? base?.excludeIf,
+    sortByNumber: override?.sortByNumber ?? base?.sortByNumber,
     fields,
     reverseOrder: override?.reverseOrder ?? base?.reverseOrder,
   };
@@ -177,6 +179,7 @@ function mergePagesConfig(
     request,
     itemsPath: override?.itemsPath ?? base?.itemsPath,
     itemSelector: override?.itemSelector ?? base?.itemSelector,
+    sortByField: override?.sortByField ?? base?.sortByField,
     imageUrl,
     numberedPages,
     scriptJson: override?.scriptJson ?? base?.scriptJson,

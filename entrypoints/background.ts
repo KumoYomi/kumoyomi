@@ -2,9 +2,15 @@ import { browser } from 'wxt/browser';
 import { db, getOrCreateSettings } from '@/src/core/db/db';
 import {
   type BackgroundMessage,
+  registerInProcessBadgeHandler,
   registerInProcessTabProxyHandler,
+  type TestNotificationResult,
+  type UpdateCheckSummary,
 } from '@/src/core/extension/browserBridge';
-import { closeManagedProxyTabs } from '@/src/core/extension/cfPopup';
+import {
+  closeManagedProxyTabs,
+  pruneClosedManagedProxyTab,
+} from '@/src/core/extension/cfPopup';
 import {
   ensureApiRefererOriginDnrRule,
   ensureImageRefererDnrRule,
@@ -16,6 +22,9 @@ import { checkLibraryUpdates } from '@/src/core/updater/updateChecker';
 
 const UPDATE_ALARM_NAME = 'kumoyomi-check-updates';
 const NEW_CHAPTERS_NOTIF_ID = 'kumoyomi-new-chapters';
+const TEST_NOTIF_PREFIX = 'kumoyomi-test-notif';
+
+let activeUpdateCheckPromise: Promise<UpdateCheckSummary> | null = null;
 
 async function openOrFocusAppTab(hash = ''): Promise<void> {
   const appUrl = browser.runtime.getURL('/app.html');
@@ -42,17 +51,54 @@ async function openOrFocusAppTab(hash = ''): Promise<void> {
 async function updateBadgeCount(count: number): Promise<void> {
   try {
     await browser.action.setBadgeBackgroundColor({ color: '#e11d48' });
-    await browser.action.setBadgeText({ text: count > 0 ? String(count) : '' });
+    const text = count > 999 ? '999+' : count > 0 ? String(count) : '';
+    await browser.action.setBadgeText({ text });
   } catch {
     // Ignore si l'action n'est pas disponible
   }
 }
 
-async function configureUpdateAlarm(intervalMinutes?: number): Promise<void> {
+async function syncBadgeFromDb(): Promise<void> {
+  try {
+    const totalNew = await db.chapters.filter((c) => c.isNew && !c.read).count();
+    await updateBadgeCount(totalNew);
+  } catch {
+    // Ignore if DB not ready
+  }
+}
+
+async function configureUpdateAlarm(intervalMinutes?: number, forceReset = false): Promise<void> {
   const settings = await getOrCreateSettings();
   const minutes = Math.max(15, intervalMinutes ?? settings.updateIntervalMinutes ?? 120);
+
+  if (!forceReset && browser.alarms?.get) {
+    const existing = await browser.alarms.get(UPDATE_ALARM_NAME).catch(() => undefined);
+    if (existing && existing.periodInMinutes === minutes) {
+      return;
+    }
+  }
+
+  let delayInMinutes = minutes;
+  if (settings.lastGlobalUpdateCheck) {
+    const nextRunAt = settings.lastGlobalUpdateCheck + minutes * 60_000;
+    const remainingMs = nextRunAt - Date.now();
+    delayInMinutes =
+      remainingMs <= 60_000
+        ? 1
+        : Math.max(1, Math.min(minutes, Math.ceil(remainingMs / 60_000)));
+  }
+
   await browser.alarms.clear(UPDATE_ALARM_NAME);
-  browser.alarms.create(UPDATE_ALARM_NAME, { periodInMinutes: minutes });
+  await browser.alarms.create(UPDATE_ALARM_NAME, { delayInMinutes, periodInMinutes: minutes });
+}
+
+async function runUpdateCheckOnce(): Promise<UpdateCheckSummary> {
+  if (!activeUpdateCheckPromise) {
+    activeUpdateCheckPromise = checkLibraryUpdates().finally(() => {
+      activeUpdateCheckPromise = null;
+    });
+  }
+  return activeUpdateCheckPromise;
 }
 
 async function syncStoredSourcesDnr(): Promise<void> {
@@ -66,17 +112,27 @@ async function syncStoredSourcesDnr(): Promise<void> {
 
 export default defineBackground(() => {
   registerInProcessTabProxyHandler(proxyFetchInOpenTab);
+  registerInProcessBadgeHandler(updateBadgeCount);
+
+  browser.tabs?.onRemoved?.addListener((tabId) => {
+    void pruneClosedManagedProxyTab(tabId);
+  });
 
   browser.notifications?.onClicked?.addListener((notificationId) => {
-    if (notificationId === NEW_CHAPTERS_NOTIF_ID) {
+    if (notificationId.startsWith(NEW_CHAPTERS_NOTIF_ID)) {
+      void browser.notifications.clear(notificationId).catch(() => {});
       void openOrFocusAppTab('#/updates');
+    } else if (notificationId.startsWith(TEST_NOTIF_PREFIX)) {
+      void browser.notifications.clear(notificationId).catch(() => {});
+      void openOrFocusAppTab('#/settings');
     }
   });
 
   browser.runtime.onInstalled.addListener((details) => {
     void (async () => {
       await syncStoredSourcesDnr();
-      await configureUpdateAlarm();
+      await configureUpdateAlarm(undefined, false);
+      await syncBadgeFromDb();
       if (details.reason === 'install') {
         await openOrFocusAppTab();
       }
@@ -87,7 +143,8 @@ export default defineBackground(() => {
     void (async () => {
       await closeManagedProxyTabs();
       await syncStoredSourcesDnr();
-      await configureUpdateAlarm();
+      await configureUpdateAlarm(undefined, false);
+      await syncBadgeFromDb();
     })();
   });
 
@@ -99,16 +156,36 @@ export default defineBackground(() => {
     if (alarm.name !== UPDATE_ALARM_NAME) return;
     void (async () => {
       try {
-        const summary = await checkLibraryUpdates();
-        const totalNew = await db.chapters.filter((c) => c.isNew && !c.read).count();
-        await updateBadgeCount(totalNew);
+        const summary = await runUpdateCheckOnce();
+        await syncBadgeFromDb();
 
-        if (summary.newChaptersCount > 0 && browser.notifications?.create) {
+        const cfBlockedSourceIds = Array.from(
+          new Set(summary.errors.filter((e) => e.isCloudflare).map((e) => e.sourceId)),
+        );
+        const failedCount = summary.errors.filter((e) => !e.isCloudflare).length;
+
+        if (summary.newChaptersCount > 0 || cfBlockedSourceIds.length > 0 || failedCount > 0) {
           const settings = await getOrCreateSettings();
-          if (settings.desktopNotifications !== false) {
+          await db.settings.put({
+            ...settings,
+            lastBackgroundUpdateEvent: {
+              timestamp: Date.now(),
+              newChaptersCount: summary.newChaptersCount,
+              checkedMangas: summary.checkedMangas,
+              cfBlockedSourceIds,
+              failedCount,
+            },
+          });
+
+          if (
+            summary.newChaptersCount > 0 &&
+            browser.notifications?.create &&
+            settings.desktopNotifications !== false
+          ) {
             const locale = settings.language ?? 'en';
+            const notifId = `${NEW_CHAPTERS_NOTIF_ID}-${Date.now()}`;
             await browser.notifications
-              .create(NEW_CHAPTERS_NOTIF_ID, {
+              .create(notifId, {
                 type: 'basic',
                 iconUrl: browser.runtime.getURL('/icon/128.png'),
                 title: translate(locale, 'notifications.newChaptersTitle'),
@@ -116,7 +193,9 @@ export default defineBackground(() => {
                   count: summary.newChaptersCount,
                 }),
               })
-              .catch(() => {});
+              .catch((notifErr) => {
+                console.warn('[KumoYomi Background] Notification failed:', notifErr);
+              });
           }
         }
       } catch (err) {
@@ -152,9 +231,8 @@ export default defineBackground(() => {
           break;
         }
         case 'CHECK_UPDATES_NOW': {
-          const summary = await checkLibraryUpdates();
-          const totalNew = await db.chapters.filter((c) => c.isNew && !c.read).count();
-          await updateBadgeCount(totalNew);
+          const summary = await runUpdateCheckOnce();
+          await syncBadgeFromDb();
           sendResponse(summary);
           break;
         }
@@ -164,13 +242,71 @@ export default defineBackground(() => {
           break;
         }
         case 'SET_UPDATE_ALARM': {
-          await configureUpdateAlarm(message.intervalMinutes);
+          await configureUpdateAlarm(message.intervalMinutes, true);
           sendResponse({ ok: true });
           break;
         }
         case 'CLEAR_CF_PROXY_TABS': {
           await closeManagedProxyTabs();
           sendResponse({ ok: true });
+          break;
+        }
+        case 'TEST_NOTIFICATION': {
+          if (!browser.notifications?.create) {
+            const result: TestNotificationResult = {
+              ok: false,
+              error: 'Notifications API unavailable',
+            };
+            sendResponse(result);
+            break;
+          }
+          let permissionLevel: string | undefined;
+          try {
+            if (typeof browser.notifications.getPermissionLevel === 'function') {
+              permissionLevel = await browser.notifications.getPermissionLevel();
+            }
+          } catch {
+            // Optional API on some browsers
+          }
+          if (permissionLevel === 'denied') {
+            const result: TestNotificationResult = {
+              ok: false,
+              permissionLevel: 'denied',
+            };
+            sendResponse(result);
+            break;
+          }
+          try {
+            const settings = await getOrCreateSettings();
+            const locale = settings.language ?? 'en';
+            await browser.notifications.create(`${TEST_NOTIF_PREFIX}-${Date.now()}`, {
+              type: 'basic',
+              iconUrl: browser.runtime.getURL('/icon/128.png'),
+              title: translate(locale, 'notifications.testTitle'),
+              message: translate(locale, 'notifications.testBody'),
+            });
+            const result: TestNotificationResult = { ok: true, permissionLevel };
+            sendResponse(result);
+          } catch (err) {
+            const result: TestNotificationResult = {
+              ok: false,
+              permissionLevel,
+              error: err instanceof Error ? err.message : 'Notification error',
+            };
+            sendResponse(result);
+          }
+          break;
+        }
+        case 'GET_NOTIFICATION_PERMISSION': {
+          let permissionLevel: string | undefined;
+          try {
+            if (typeof browser.notifications?.getPermissionLevel === 'function') {
+              permissionLevel = await browser.notifications.getPermissionLevel();
+            }
+          } catch {
+            // Optional API
+          }
+          sendResponse({ permissionLevel });
           break;
         }
         case 'OPEN_EXTENSION_APP': {

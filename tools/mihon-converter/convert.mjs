@@ -11,6 +11,7 @@ const SUPPORTED_THEMES = new Set([
   'mmrcms',
   'scanreader',
   'iken',
+  'blossomscans',
 ]);
 
 function parseArgs(argv) {
@@ -78,7 +79,7 @@ export function convertKeiyoushiDirectory(extDir) {
     extractMatch(gradleContent, /\bthemeClass\s*=\s*["']([^"']+)["']/) ??
     extractMatch(
       ktContent,
-      /:\s*(Origines|Madara|MadaraNoAjax|MangaThemesia|PizzaReader|FuzzyDoodle|MMRCMS|ScanReaderTheme)\s*\(/i,
+      /:\s*(Origines|Madara|MadaraNoAjax|MangaThemesia|PizzaReader|FuzzyDoodle|MMRCMS|ScanReaderTheme|Iken|BlossomScans)\s*\(/i,
     );
 
   const normalizedTheme = rawTheme

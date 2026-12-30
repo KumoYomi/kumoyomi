@@ -4,7 +4,7 @@ interface SourceIconProps {
   name: string;
   iconUrl?: string;
   baseUrl?: string;
-  size?: 'xs' | 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
 }
 
@@ -12,16 +12,12 @@ const SIZE_CLASSES: Record<NonNullable<SourceIconProps['size']>, string> = {
   xs: 'h-4 w-4 rounded-[5px] text-[8px]',
   sm: 'h-5 w-5 rounded-md text-[9px]',
   md: 'h-7 w-7 rounded-lg text-[11px]',
+  lg: 'h-12 w-12 rounded-2xl text-sm',
+  xl: 'h-14 w-14 rounded-2xl text-base',
 };
 
-const BADGE_PALETTE = [
-  'bg-sky-500/20 text-sky-300 ring-sky-400/30',
-  'bg-indigo-500/20 text-indigo-300 ring-indigo-400/30',
-  'bg-emerald-500/20 text-emerald-300 ring-emerald-400/30',
-  'bg-amber-500/20 text-amber-300 ring-amber-400/30',
-  'bg-rose-500/20 text-rose-300 ring-rose-400/30',
-  'bg-violet-500/20 text-violet-300 ring-violet-400/30',
-];
+const BADGE_CLASS =
+  'bg-[var(--ky-surface-2)] text-[var(--ky-text-heading)] ring-[var(--ky-border-strong)]';
 
 function computeInitials(name: string): string {
   const words = name
@@ -33,14 +29,6 @@ function computeInitials(name: string): string {
     return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
   }
   return (words[0] ?? name).slice(0, 2).toUpperCase() || '?';
-}
-
-function pickPaletteClass(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i += 1) {
-    hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  }
-  return BADGE_PALETTE[Math.abs(hash) % BADGE_PALETTE.length]!;
 }
 
 /**
@@ -82,7 +70,7 @@ export function SourceIcon({
     return (
       <span
         aria-hidden="true"
-        className={`inline-flex shrink-0 items-center justify-center font-bold ring-1 ${sizeCls} ${pickPaletteClass(name)} ${className}`}
+        className={`inline-flex shrink-0 items-center justify-center font-semibold ring-1 ${sizeCls} ${BADGE_CLASS} ${className}`}
       >
         {computeInitials(name)}
       </span>
@@ -96,7 +84,7 @@ export function SourceIcon({
       loading="lazy"
       decoding="async"
       onError={() => setCandidateIdx((idx) => idx + 1)}
-      className={`shrink-0 bg-zinc-900/60 object-cover ring-1 ring-white/10 ${sizeCls} ${className}`}
+      className={`shrink-0 bg-[var(--ky-surface-2)] object-cover ring-1 ring-[var(--ky-border)] ${sizeCls} ${className}`}
     />
   );
 }

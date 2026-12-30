@@ -31,18 +31,30 @@ export function UpdateCheckStatusBanner({
       )
     : [];
 
+  const nonCfErrors = summary ? summary.errors.filter((e) => !e.isCloudflare) : [];
+  const allFailed = Boolean(
+    summary &&
+      summary.checkedMangas > 0 &&
+      summary.errors.length >= summary.checkedMangas &&
+      summary.newChaptersCount === 0,
+  );
+
   return (
     <>
       {progress && (
-        <div className="rounded-xl border border-zinc-800 bg-[#12121a] px-4 py-3 text-xs text-zinc-300">
+        <div className="ky-surface ky-muted rounded-xl border px-4 py-3 text-xs tabular-nums">
           {t('updateBanner.checking', { current: progress.current, total: progress.total })}
-          <strong className="text-white">{progress.title}</strong>
+          <strong className="ky-heading">{progress.title}</strong>
         </div>
       )}
 
       {summary && (
         <div className="space-y-3">
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+          <div
+            className={`rounded-xl border px-4 py-3 text-xs tabular-nums ${
+              allFailed ? 'ky-status-warning' : 'ky-status-success'
+            }`}
+          >
             {t('updateBanner.done', { checked: summary.checkedMangas })}
             <strong>{t('updateBanner.newCount', { count: summary.newChaptersCount })}</strong>{' '}
             {t('updateBanner.detected')}
@@ -61,6 +73,24 @@ export function UpdateCheckStatusBanner({
               />
             );
           })}
+          {nonCfErrors.length > 0 && (
+            <div className="ky-status-warning space-y-1 rounded-xl border px-4 py-3 text-xs">
+              <p className="font-semibold">
+                {t('updateBanner.errorsCount', { count: nonCfErrors.length })}
+              </p>
+              <ul className="list-inside list-disc space-y-0.5 opacity-90">
+                {nonCfErrors.slice(0, 5).map((err, idx) => (
+                  <li key={`${err.sourceId}-${idx}`} className="truncate">
+                    <strong>{sourceById.get(err.sourceId)?.name ?? err.sourceId}</strong> —{' '}
+                    {err.mangaTitle}: {err.message}
+                  </li>
+                ))}
+                {nonCfErrors.length > 5 && (
+                  <li>+{nonCfErrors.length - 5}</li>
+                )}
+              </ul>
+            </div>
+          )}
         </div>
       )}
     </>

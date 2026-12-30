@@ -60,10 +60,32 @@ export interface RequestConfig {
   flightMatchKeys?: string[];
 }
 
+export interface ItemExcludeRule {
+  field: string;
+  truthy?: boolean;
+  equals?: string | number | boolean;
+  gt?: number;
+  futureDate?: boolean;
+  /** If this companion date field parses to a timestamp <= now, the exclusion is skipped (unlocked chapter). */
+  unlessPastDateField?: string;
+}
+
+export interface ClientSortRule {
+  field: string;
+  direction?: 'asc' | 'desc';
+}
+
 export interface CatalogueEndpointConfig {
   request: RequestConfig;
   itemsPath?: string;
   itemSelector?: string;
+  excludeIf?: ItemExcludeRule | ItemExcludeRule[];
+  /** Client-side query filter across these JSON dot-paths (accent/apostrophe normalized). */
+  clientFilterFields?: string[];
+  /** Client-side sort applied to JSON items before mapping. */
+  clientSort?: ClientSortRule[];
+  /** Client-side pagination slice using page & pageSize. */
+  clientPaginate?: boolean;
   fields: {
     title: FieldExtractor;
     url: FieldExtractor;
@@ -113,6 +135,8 @@ export interface ChaptersEndpointConfig {
   objectEntriesKeyField?: string;
   itemsPath?: string;
   itemSelector?: string;
+  excludeIf?: ItemExcludeRule | ItemExcludeRule[];
+  sortByNumber?: 'desc' | 'asc';
   fields: {
     title: FieldExtractor;
     url: FieldExtractor;
@@ -140,6 +164,7 @@ export interface PagesEndpointConfig {
   request: RequestConfig;
   itemsPath?: string;
   itemSelector?: string;
+  sortByField?: string;
   imageUrl?: FieldExtractor;
   numberedPages?: NumberedPagesConfig;
   /** Extraction optionnelle depuis un script HTML avant repli sur itemSelector. */

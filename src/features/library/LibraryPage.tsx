@@ -9,6 +9,7 @@ import { DEFAULT_APP_SETTINGS, db } from '@/src/core/db/db';
 import { addCustomCategory, removeCustomCategory } from '@/src/core/db/mangaRepository';
 import type { UpdateCheckSummary } from '@/src/core/extension/browserBridge';
 import { INTL_LOCALE_TAG, useTranslation } from '@/src/core/i18n';
+import { sortChaptersAsc } from '@/src/core/parser/chapterOrder';
 import type { LibraryStatus, MangaEntity } from '@/src/core/types/manga';
 import { checkLibraryUpdates } from '@/src/core/updater/updateChecker';
 
@@ -44,6 +45,7 @@ export function LibraryPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | LibraryStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [showNewCategoryInput, setShowNewCategoryInput] = useState(false);
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<LibrarySortKey>('updated');
   const [titleQuery, setTitleQuery] = useState('');
@@ -106,7 +108,7 @@ export function LibraryPage() {
       navigate({ name: 'manga', mangaId: manga.id });
       return;
     }
-    const ascending = [...chapters].sort((a, b) => b.orderIndex - a.orderIndex);
+    const ascending = sortChaptersAsc(chapters);
     const target = ascending.find((c) => !c.read) ?? ascending[ascending.length - 1];
     if (target) {
       navigate({ name: 'reader', mangaId: manga.id, chapterId: target.id });
@@ -131,16 +133,18 @@ export function LibraryPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="ky-heading text-2xl font-bold tracking-tight">{t('library.title')}</h1>
-          <p className="ky-muted mt-1 text-sm">
+          <h1 className="ky-heading text-2xl font-semibold tracking-tight">
+            {t('library.title')}
+          </h1>
+          <p className="ky-muted mt-1 text-sm tabular-nums">
             {t('library.subtitle', { count: favorites.length })}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-52">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ky-text-soft)]" />
             <input
@@ -148,7 +152,7 @@ export function LibraryPage() {
               value={titleQuery}
               onChange={(e) => setTitleQuery(e.target.value)}
               placeholder={t('library.filterPlaceholder')}
-              className="ky-input w-full rounded-xl py-2 pl-9 pr-3 text-xs"
+              className="ky-input h-9 w-full rounded-full pl-9 pr-3.5 text-xs"
             />
           </div>
 
@@ -185,7 +189,7 @@ export function LibraryPage() {
             type="button"
             disabled={checkingUpdates || favorites.length === 0}
             onClick={() => void handleCheckAllUpdates()}
-            className="ky-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50"
+            className="ky-btn-primary inline-flex h-9 items-center gap-2 rounded-full px-4 text-xs font-semibold disabled:opacity-50"
           >
             {checkingUpdates ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -207,14 +211,14 @@ export function LibraryPage() {
               key={key}
               type="button"
               onClick={() => setStatusFilter(key)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ${
                 statusFilter === key
                   ? 'ky-pill-active'
-                  : 'text-[var(--ky-text-muted)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
+                  : 'bg-[var(--ky-surface-2)] text-[var(--ky-text-secondary)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
               }`}
             >
               <span>{t(`libStatus.${key}`)}</span>
-              <span className="rounded bg-[var(--ky-surface-2)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--ky-text-muted)]">
+              <span className="ky-badge rounded-full px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums">
                 {count}
               </span>
             </button>
@@ -224,17 +228,17 @@ export function LibraryPage() {
 
       {/* Custom categories bar */}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ky-text-soft)]">
-          <Tag className="h-3.5 w-3.5 text-violet-400" />
-          {t('categories.label')}:
+        <span className="ky-muted inline-flex items-center gap-1.5 text-xs font-medium">
+          <Tag className="h-3.5 w-3.5 stroke-[1.75]" />
+          {t('categories.label')}
         </span>
         <button
           type="button"
           onClick={() => setCategoryFilter('all')}
-          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+          className={`rounded-full px-3 py-1 text-xs font-medium transition-all duration-200 ${
             categoryFilter === 'all'
               ? 'ky-pill-active'
-              : 'text-[var(--ky-text-muted)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
+              : 'bg-[var(--ky-surface-2)] text-[var(--ky-text-secondary)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
           }`}
         >
           {t('categories.all')}
@@ -242,10 +246,8 @@ export function LibraryPage() {
         {customCategories.map((cat) => (
           <div
             key={cat}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-medium transition ${
-              categoryFilter === cat
-                ? 'ky-pill-active border-transparent'
-                : 'border-[var(--ky-border)] bg-[var(--ky-surface)] text-[var(--ky-text-secondary)]'
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium transition-all duration-200 ${
+              categoryFilter === cat ? 'ky-chip-active' : 'ky-chip'
             }`}
           >
             <button type="button" onClick={() => setCategoryFilter(cat)} className="px-0.5">
@@ -259,7 +261,7 @@ export function LibraryPage() {
                 if (categoryFilter === cat) setCategoryFilter('all');
                 void removeCustomCategory(cat);
               }}
-              className="rounded p-0.5 text-[var(--ky-text-soft)] hover:bg-black/20 hover:text-rose-400"
+              className="ky-soft rounded p-0.5 transition-colors hover:bg-black/15 hover:text-[var(--ky-danger-text)]"
             >
               <X className="h-3 w-3" />
             </button>
@@ -269,41 +271,69 @@ export function LibraryPage() {
           <button
             type="button"
             onClick={() => setCategoryFilter('__uncategorized__')}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+            className={`rounded-full px-3 py-1 text-xs font-medium transition-all duration-200 ${
               categoryFilter === '__uncategorized__'
                 ? 'ky-pill-active'
-                : 'text-[var(--ky-text-muted)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
+                : 'bg-[var(--ky-surface-2)] text-[var(--ky-text-secondary)] hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]'
             }`}
           >
             {t('categories.uncategorized')}
           </button>
         )}
-        <form
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            if (!newCategoryName.trim()) return;
-            const val = newCategoryName.trim();
-            setNewCategoryName('');
-            void addCustomCategory(val);
-          }}
-          className="inline-flex items-center gap-1"
-        >
-          <input
-            type="text"
-            value={newCategoryName}
-            onChange={(e) => setNewCategoryName(e.target.value)}
-            placeholder={t('categories.newPlaceholder')}
-            className="ky-input w-36 rounded-lg px-2.5 py-1 text-xs"
-          />
+        {showNewCategoryInput ? (
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              const val = newCategoryName.trim();
+              if (!val) {
+                setShowNewCategoryInput(false);
+                return;
+              }
+              setNewCategoryName('');
+              setShowNewCategoryInput(false);
+              void addCustomCategory(val);
+            }}
+            className="inline-flex items-center gap-1"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setNewCategoryName('');
+                  setShowNewCategoryInput(false);
+                }
+              }}
+              onBlur={() => {
+                if (!newCategoryName.trim()) {
+                  setShowNewCategoryInput(false);
+                }
+              }}
+              placeholder={t('categories.newPlaceholder')}
+              className="ky-input w-36 rounded-full px-3 py-1 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={!newCategoryName.trim()}
+              className="ky-btn-secondary inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium disabled:opacity-40"
+            >
+              <Plus className="h-3 w-3" />
+              {t('categories.addBtn')}
+            </button>
+          </form>
+        ) : (
           <button
-            type="submit"
-            disabled={!newCategoryName.trim()}
-            className="ky-btn-secondary inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium disabled:opacity-40"
+            type="button"
+            data-new-category-trigger="true"
+            onClick={() => setShowNewCategoryInput(true)}
+            className="ky-chip inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium"
           >
             <Plus className="h-3 w-3" />
-            {t('categories.addBtn')}
+            <span>{t('categories.newPlaceholder')}</span>
           </button>
-        </form>
+        )}
       </div>
 
       <UpdateCheckStatusBanner
@@ -314,22 +344,22 @@ export function LibraryPage() {
       />
 
       {favorites.length === 0 ? (
-        <div className="ky-surface rounded-3xl border border-dashed p-10 text-center sm:p-14">
-          <BookMarked className="mx-auto h-11 w-11 text-[var(--ky-accent-text)] opacity-80" />
-          <h2 className="ky-heading mt-4 text-lg font-semibold">{t('library.emptyTitle')}</h2>
-          <p className="ky-muted mx-auto mt-2 max-w-md text-sm">{t('library.emptyDesc')}</p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
+        <div className="ky-surface rounded-2xl border border-dashed p-10 text-center">
+          <BookMarked className="ky-muted mx-auto h-9 w-9 stroke-[1.5]" />
+          <h2 className="ky-heading mt-3 text-base font-semibold">{t('library.emptyTitle')}</h2>
+          <p className="ky-muted mx-auto mt-1.5 max-w-md text-sm">{t('library.emptyDesc')}</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
             <button
               type="button"
               onClick={() => navigate({ name: 'sources' })}
-              className="ky-btn-secondary rounded-xl px-4 py-2.5 text-xs font-semibold"
+              className="ky-btn-secondary rounded-full px-4 py-2 text-xs font-medium"
             >
               {t('library.configureSources')}
             </button>
             <button
               type="button"
               onClick={() => navigate({ name: 'explore' })}
-              className="ky-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-semibold"
+              className="ky-btn-primary inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold"
             >
               <Compass className="h-4 w-4" />
               {t('library.exploreManga')}
@@ -337,7 +367,7 @@ export function LibraryPage() {
           </div>
         </div>
       ) : visibleMangas.length === 0 ? (
-        <div className="ky-surface ky-muted rounded-2xl border p-10 text-center text-sm">
+        <div className="ky-surface ky-muted rounded-xl border p-8 text-center text-sm">
           {t('library.noFilterMatch')}
         </div>
       ) : (
@@ -349,33 +379,33 @@ export function LibraryPage() {
             return (
               <div
                 key={manga.id}
-                className="ky-card group relative flex flex-col overflow-hidden rounded-2xl hover:-translate-y-0.5"
+                className="ky-card group relative flex flex-col overflow-hidden rounded-2xl"
               >
                 <button
                   type="button"
                   onClick={() => navigate({ name: 'manga', mangaId: manga.id })}
                   className="flex flex-1 flex-col text-left"
                 >
-                  <div className="relative aspect-[3/4] w-full overflow-hidden bg-black/25">
+                  <div className="relative aspect-[3/4] w-full overflow-hidden bg-[var(--ky-surface-2)]">
                     <AntiHotlinkImage
                       src={manga.coverUrl}
                       referer={preferredSrc?.baseUrl}
                       alt={manga.title}
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      className="h-full w-full object-cover"
                     />
                     {manga.unreadCount > 0 && (
-                      <span className="ky-accent-badge absolute right-2 top-2 rounded-lg px-2 py-0.5 text-xs font-bold shadow">
+                      <span className="ky-accent-badge absolute right-2 top-2 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums">
                         {manga.unreadCount}
                       </span>
                     )}
                     {preferredSrc && (
-                      <span className="absolute bottom-2 left-2 rounded-md bg-slate-950/80 px-2 py-0.5 text-[10px] font-medium text-sky-200 ring-1 ring-white/10 backdrop-blur">
+                      <span className="absolute bottom-2 left-2 rounded-full bg-black/75 px-2.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
                         {preferredSrc.name}
                       </span>
                     )}
                   </div>
                   <div className="p-2.5 sm:p-3">
-                    <h3 className="ky-heading line-clamp-2 text-xs font-semibold group-hover:text-[var(--ky-accent-text)] sm:text-sm">
+                    <h3 className="ky-heading line-clamp-2 text-xs font-medium leading-snug transition-colors group-hover:text-[var(--ky-accent-text)] sm:text-[13px]">
                       {manga.title}
                     </h3>
                   </div>
@@ -383,8 +413,9 @@ export function LibraryPage() {
                 <button
                   type="button"
                   title={t('library.resumeTooltip')}
+                  aria-label={t('library.resumeTooltip')}
                   onClick={() => void handleQuickReadManga(manga)}
-                  className="ky-btn-primary absolute bottom-12 right-2 rounded-xl p-2 opacity-90 shadow-lg transition sm:bottom-14 sm:opacity-0 sm:group-hover:opacity-100"
+                  className="ky-btn-primary absolute bottom-12 right-2 rounded-full p-2.5 opacity-95 sm:bottom-14 sm:opacity-0 sm:group-hover:opacity-100"
                 >
                   <Play className="h-3.5 w-3.5 fill-current" />
                 </button>

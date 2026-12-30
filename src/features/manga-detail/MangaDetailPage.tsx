@@ -5,6 +5,7 @@ import {
   BookOpen,
   Check,
   CheckCheck,
+  ChevronDown,
   Download,
   ExternalLink,
   Eye,
@@ -21,7 +22,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { navigate } from '@/src/app/router';
+import { navigate, getLastNonReaderRoute, replaceHashSilently } from '@/src/app/router';
 import { AntiHotlinkImage } from '@/src/components/AntiHotlinkImage';
 import { CloudflareBanner } from '@/src/components/CloudflareBanner';
 import { CustomSelect } from '@/src/components/CustomSelect';
@@ -42,8 +43,10 @@ import { useTranslation } from '@/src/core/i18n';
 import {
   downloadChapterOffline,
   formatBytes,
+  removeAllOfflineChaptersForManga,
   removeOfflineChapter,
 } from '@/src/core/offline/offlineCache';
+import { sortChaptersDesc } from '@/src/core/parser/chapterOrder';
 import { parserEngine } from '@/src/core/parser/engine';
 import { CloudflareChallengeError } from '@/src/core/parser/httpClient';
 import type { ChapterEntity, LibraryStatus } from '@/src/core/types/manga';
@@ -56,9 +59,22 @@ const LIBRARY_STATUS_KEYS: LibraryStatus[] = [
   'dropped',
 ];
 
-export function MangaDetailPage({ mangaId }: { mangaId: string }) {
+const MAX_COLLAPSED_GENRES = 8;
+
+export function MangaDetailPage({
+  mangaId,
+  initialSourceId,
+}: {
+  mangaId: string;
+  initialSourceId?: string;
+}) {
   const { t, formatDate } = useTranslation();
-  const manga = useLiveQuery(() => db.mangas.get(mangaId), [mangaId]);
+  const mangaQuery = useLiveQuery(
+    async () => ({ id: mangaId, entity: (await db.mangas.get(mangaId)) ?? null }),
+    [mangaId],
+  );
+  const mangaLoading = !mangaQuery || mangaQuery.id !== mangaId;
+  const manga = !mangaLoading ? (mangaQuery.entity ?? undefined) : undefined;
   const links =
     useLiveQuery(() => db.mangaSources.where('mangaId').equals(mangaId).toArray(), [mangaId], []) ??
     [];
@@ -66,20 +82,33 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
   const settings = useLiveQuery(() => db.settings.get('default'), [], DEFAULT_APP_SETTINGS);
   const customCategories = settings?.customCategories ?? [];
   const [newCatInput, setNewCatInput] = useState('');
+  const [selectedSourceOverride, setSelectedSourceOverride] = useState<string | undefined>(
+    initialSourceId,
+  );
+
+  useEffect(() => {
+    setSelectedSourceOverride(initialSourceId);
+  }, [mangaId, initialSourceId]);
 
   const activeSourceId =
-    manga?.preferredSourceId && links.some((l) => l.sourceId === manga.preferredSourceId)
-      ? manga.preferredSourceId
-      : links[0]?.sourceId ?? '';
+    selectedSourceOverride && links.some((l) => l.sourceId === selectedSourceOverride)
+      ? selectedSourceOverride
+      : manga?.preferredSourceId && links.some((l) => l.sourceId === manga.preferredSourceId)
+        ? manga.preferredSourceId
+        : (links[0]?.sourceId ?? '');
 
-  const chaptersRaw = useLiveQuery(
-    async () =>
-      activeSourceId
-        ? db.chapters.where('[mangaId+sourceId]').equals([mangaId, activeSourceId]).toArray()
+  const expectedChaptersKey = `${mangaId}::${activeSourceId}`;
+  const chaptersQuery = useLiveQuery(
+    async () => ({
+      key: expectedChaptersKey,
+      rows: activeSourceId
+        ? await db.chapters.where('[mangaId+sourceId]').equals([mangaId, activeSourceId]).toArray()
         : [],
+    }),
     [mangaId, activeSourceId],
   );
-  const chapters = chaptersRaw ?? [];
+  const chaptersFresh = Boolean(chaptersQuery && chaptersQuery.key === expectedChaptersKey);
+  const chapters = chaptersFresh ? chaptersQuery!.rows : [];
 
   const sourceMap = useMemo(() => new Map(allSources.map((s) => [s.id, s])), [allSources]);
   const activeSource = activeSourceId ? sourceMap.get(activeSourceId) : undefined;
@@ -91,9 +120,16 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
       [mangaId],
       [],
     ) ?? [];
+  const activeSourceOfflineEntries = useMemo(
+    () =>
+      activeSourceId
+        ? offlineEntries.filter((o) => o.sourceId === activeSourceId)
+        : offlineEntries,
+    [offlineEntries, activeSourceId],
+  );
   const offlineByChapterId = useMemo(
-    () => new Map(offlineEntries.map((o) => [o.chapterId, o])),
-    [offlineEntries],
+    () => new Map(activeSourceOfflineEntries.map((o) => [o.chapterId, o])),
+    [activeSourceOfflineEntries],
   );
 
   const [syncing, setSyncing] = useState(false);
@@ -111,8 +147,47 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
   >({});
   const [batchDownloading, setBatchDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [descCanExpand, setDescCanExpand] = useState(false);
+  const [genresExpanded, setGenresExpanded] = useState(false);
+  const descRef = useRef<HTMLParagraphElement | null>(null);
   const batchAbortRef = useRef<AbortController | null>(null);
   const autoFetchedKeyRef = useRef<string>('');
+
+  const cleanDescription = useMemo(
+    () => (manga?.description ?? '').replace(/\n{3,}/g, '\n\n').trim(),
+    [manga?.description],
+  );
+
+  useEffect(() => {
+    setDescExpanded(false);
+    setGenresExpanded(false);
+  }, [mangaId]);
+
+  useEffect(() => {
+    if (!cleanDescription) {
+      setDescCanExpand(false);
+      return;
+    }
+    const heuristic = cleanDescription.length > 260 || cleanDescription.split('\n').length > 4;
+    if (descExpanded) return;
+
+    const measure = () => {
+      const el = descRef.current;
+      if (!el) {
+        setDescCanExpand(heuristic);
+        return;
+      }
+      setDescCanExpand(el.scrollHeight > el.clientHeight + 2 || heuristic);
+    };
+
+    measure();
+    const el = descRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [cleanDescription, descExpanded]);
 
   useEffect(() => {
     return () => {
@@ -154,8 +229,11 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
     }
   }
 
-  async function handleDownloadSingleChapter(chapter: ChapterEntity, signal?: AbortSignal) {
-    if (!activeSource) return;
+  async function handleDownloadSingleChapter(
+    chapter: ChapterEntity,
+    signal?: AbortSignal,
+  ): Promise<'ok' | 'aborted' | 'cloudflare' | 'error'> {
+    if (!activeSource) return 'error';
     setDownloadError(null);
     setDownloadingProgress((prev) => ({ ...prev, [chapter.id]: { done: 0, total: 0 } }));
     try {
@@ -172,17 +250,17 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
           signal,
         ),
       );
+      return 'ok';
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        return;
+        return 'aborted';
       }
       if (err instanceof CloudflareChallengeError) {
         setSyncError({ kind: 'cloudflare', url: err.url, probeUrl: err.requestUrl });
-      } else {
-        setDownloadError(
-          err instanceof Error ? err.message : t('manga.downloadFailed'),
-        );
+        return 'cloudflare';
       }
+      setDownloadError(err instanceof Error ? err.message : t('manga.downloadFailed'));
+      return 'error';
     } finally {
       setDownloadingProgress((prev) => {
         const next = { ...prev };
@@ -192,10 +270,12 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
     }
   }
 
+  const canonicalDescChapters = useMemo(() => sortChaptersDesc(chapters), [chapters]);
+
   async function handleDownloadUnreadChapters() {
     if (!activeSource || batchDownloading) return;
-    const targets = [...chapters]
-      .sort((a, b) => b.orderIndex - a.orderIndex)
+    const targets = [...canonicalDescChapters]
+      .reverse()
       .filter((c) => !c.read && !offlineByChapterId.has(c.id));
     if (targets.length === 0) return;
 
@@ -206,7 +286,8 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
     try {
       for (const ch of targets) {
         if (controller.signal.aborted) break;
-        await handleDownloadSingleChapter(ch, controller.signal);
+        const outcome = await handleDownloadSingleChapter(ch, controller.signal);
+        if (outcome === 'cloudflare' || outcome === 'aborted') break;
       }
     } finally {
       batchAbortRef.current = null;
@@ -215,14 +296,14 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
   }
 
   useEffect(() => {
-    if (!activeSource || !activeLink || chaptersRaw === undefined) return;
+    if (!activeSource || !activeLink || !chaptersFresh) return;
     const key = `${mangaId}::${activeSource.id}`;
     if (autoFetchedKeyRef.current === key) return;
-    if (chaptersRaw.length === 0) {
+    if (chapters.length === 0) {
       autoFetchedKeyRef.current = key;
       void refreshFromActiveSource();
     }
-  }, [mangaId, activeSource?.id, activeLink?.sourceMangaUrl, chaptersRaw]);
+  }, [mangaId, activeSource?.id, activeLink?.sourceMangaUrl, chaptersFresh, chapters.length]);
 
   async function handleFindOtherSources() {
     if (!manga) return;
@@ -251,29 +332,35 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
   }
 
   const orderedChapters = useMemo(() => {
-    const sorted = [...chapters].sort((a, b) => a.orderIndex - b.orderIndex);
-    const list = sortDesc ? sorted : [...sorted].reverse();
+    const list = sortDesc ? canonicalDescChapters : [...canonicalDescChapters].reverse();
     const filteredUnread = onlyUnread ? list.filter((c) => !c.read) : list;
     if (!chapterQuery.trim()) return filteredUnread;
     const q = chapterQuery.trim().toLowerCase();
     return filteredUnread.filter((c) => c.title.toLowerCase().includes(q));
-  }, [chapters, sortDesc, onlyUnread, chapterQuery]);
+  }, [canonicalDescChapters, sortDesc, onlyUnread, chapterQuery]);
 
   const resumeChapter = useMemo(() => {
-    if (chapters.length === 0) return undefined;
-    // Du plus ancien au plus récent pour reprendre au premier chapitre non lu
-    const ascending = [...chapters].sort((a, b) => b.orderIndex - a.orderIndex);
+    if (canonicalDescChapters.length === 0) return undefined;
+    const ascending = [...canonicalDescChapters].reverse();
     return ascending.find((c) => !c.read) ?? ascending[ascending.length - 1];
-  }, [chapters]);
+  }, [canonicalDescChapters]);
+
+  if (mangaLoading) {
+    return (
+      <div className="ky-muted flex items-center justify-center gap-2 py-24 text-sm">
+        <Loader2 className="h-5 w-5 animate-spin text-[var(--ky-accent-text)]" />
+      </div>
+    );
+  }
 
   if (!manga) {
     return (
-      <div className="py-20 text-center text-sm text-zinc-400">
+      <div className="ky-muted py-20 text-center text-sm">
         {t('manga.notFound')}{' '}
         <button
           type="button"
           onClick={() => navigate({ name: 'explore' })}
-          className="text-rose-400 underline"
+          className="ky-accent-text font-medium underline"
         >
           {t('manga.exploreSources')}
         </button>
@@ -281,21 +368,36 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
     );
   }
 
+  const handleBackNavigation = () => {
+    const fallback = getLastNonReaderRoute();
+    if (fallback.name !== 'manga' && fallback.name !== 'reader') {
+      navigate(fallback);
+      return;
+    }
+    navigate(manga.favorite ? { name: 'library' } : { name: 'explore', sourceId: activeSourceId || undefined });
+  };
+
+  const visibleGenres =
+    genresExpanded || manga.genres.length <= MAX_COLLAPSED_GENRES
+      ? manga.genres
+      : manga.genres.slice(0, MAX_COLLAPSED_GENRES);
+  const hiddenGenresCount = Math.max(0, manga.genres.length - MAX_COLLAPSED_GENRES);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <button
         type="button"
-        onClick={() => window.history.back()}
-        className="inline-flex items-center gap-2 text-xs font-medium text-zinc-400 hover:text-white"
+        onClick={handleBackNavigation}
+        className="ky-muted inline-flex items-center gap-1.5 text-xs font-medium transition-colors hover:text-[var(--ky-text-heading)]"
       >
-        <ArrowLeft className="h-4 w-4" />
+        <ArrowLeft className="h-4 w-4 stroke-[1.75]" />
         {t('common.back')}
       </button>
 
       {/* En-tête fiche manga */}
-      <section className="ky-surface relative overflow-hidden rounded-3xl border p-4 sm:p-6 lg:p-8">
-        <div className="flex flex-col gap-5 md:flex-row md:gap-7">
-          <div className="mx-auto h-64 w-44 shrink-0 overflow-hidden rounded-2xl border border-[var(--ky-border-strong)] bg-black/30 shadow-2xl md:mx-0 md:h-72 md:w-48">
+      <section className="ky-surface rounded-3xl border p-5 sm:p-6">
+        <div className="flex flex-col gap-5 md:flex-row md:gap-6">
+          <div className="mx-auto h-64 w-44 shrink-0 overflow-hidden rounded-2xl border border-[var(--ky-border-strong)] bg-[var(--ky-surface-2)] md:mx-0 md:h-72 md:w-48">
             <AntiHotlinkImage
               src={manga.coverUrl}
               referer={activeSource?.baseUrl}
@@ -308,12 +410,14 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className={`rounded-full px-3 py-0.5 text-xs font-semibold ${
+                  className={`rounded-full border px-3 py-0.5 text-xs font-medium ${
                     manga.publicationStatus === 'completed'
-                      ? 'bg-emerald-500/15 text-emerald-300'
+                      ? 'ky-status-success'
                       : manga.publicationStatus === 'hiatus'
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : 'bg-sky-500/15 text-sky-300'
+                        ? 'ky-status-warning'
+                        : manga.publicationStatus === 'cancelled'
+                          ? 'ky-status-danger'
+                          : 'ky-status-info'
                   }`}
                 >
                   {t(`pubStatus.${manga.publicationStatus}`)}
@@ -321,81 +425,119 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                 {manga.author && (
                   <span className="ky-muted text-xs">
                     {t('manga.author')}{' '}
-                    <strong className="ky-heading">{manga.author}</strong>
+                    <span className="ky-heading font-medium">{manga.author}</span>
                   </span>
                 )}
                 {manga.artist && manga.artist !== manga.author && (
                   <span className="ky-muted text-xs">
                     · {t('manga.artist')}{' '}
-                    <strong className="ky-heading">{manga.artist}</strong>
+                    <span className="ky-heading font-medium">{manga.artist}</span>
                   </span>
                 )}
               </div>
 
-              <h1 className="ky-heading text-xl font-bold tracking-tight sm:text-2xl lg:text-3xl">
+              <h1 className="ky-heading text-xl font-semibold tracking-tight sm:text-2xl lg:text-3xl">
                 {manga.title}
               </h1>
 
               {manga.altTitles.length > 0 && (
-                <p className="ky-soft text-xs">{manga.altTitles.join(' · ')}</p>
+                <p className="ky-soft line-clamp-1 text-xs">{manga.altTitles.join(' · ')}</p>
               )}
             </div>
 
             {manga.genres.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {manga.genres.map((genre) => (
+                {visibleGenres.map((genre) => (
                   <span
                     key={genre}
-                    className="rounded-lg border border-[var(--ky-border)] bg-[var(--ky-surface-2)] px-2.5 py-1 text-xs text-[var(--ky-text-secondary)]"
+                    className="ky-badge rounded-full px-2.5 py-0.5 text-xs font-normal"
                   >
                     {genre}
                   </span>
                 ))}
+                {!genresExpanded && hiddenGenresCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setGenresExpanded(true)}
+                    className="ky-chip rounded-full px-2.5 py-0.5 text-xs font-medium"
+                  >
+                    {t('manga.moreGenres', { count: hiddenGenresCount })}
+                  </button>
+                )}
               </div>
             )}
 
-            {manga.description && (
-              <p className="max-w-3xl whitespace-pre-line text-sm leading-relaxed text-[var(--ky-text-secondary)]">
-                {manga.description}
-              </p>
+            {cleanDescription && (
+              <div className="max-w-3xl">
+                <p
+                  ref={descRef}
+                  data-manga-synopsis="true"
+                  className={`whitespace-pre-line text-sm leading-relaxed text-[var(--ky-text-secondary)] ${
+                    descExpanded ? '' : 'line-clamp-4'
+                  }`}
+                >
+                  {cleanDescription}
+                </p>
+                {(descCanExpand || descExpanded) && (
+                  <button
+                    type="button"
+                    data-synopsis-toggle="true"
+                    onClick={() => setDescExpanded((v) => !v)}
+                    className="ky-accent-text mt-1.5 inline-flex items-center gap-1 text-xs font-medium hover:underline"
+                  >
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                        descExpanded ? 'rotate-180' : ''
+                      }`}
+                    />
+                    <span>{t(descExpanded ? 'manga.showLess' : 'manga.showMore')}</span>
+                  </button>
+                )}
+              </div>
             )}
 
-            {/* Actions & Sélecteur de source */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-2 sm:gap-3">
-              {resumeChapter && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate({
-                      name: 'reader',
-                      mangaId: manga.id,
-                      chapterId: resumeChapter.id,
-                    })
-                  }
-                  className="ky-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold sm:w-auto"
-                >
-                  <Play className="h-4 w-4 shrink-0 fill-current" />
-                  <span className="truncate">
-                    {resumeChapter.lastPageRead > 0
-                      ? `${t('updates.resumeBtn')}: ${resumeChapter.title}`
-                      : t('manga.readAction', { title: resumeChapter.title })}
-                  </span>
-                </button>
-              )}
+            {/* Actions */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              {resumeChapter && (() => {
+                const compactChapterLabel =
+                  resumeChapter.chapterNumber !== null
+                    ? `Ch. ${resumeChapter.chapterNumber}`
+                    : resumeChapter.title;
+                const actionLabel =
+                  resumeChapter.lastPageRead > 0
+                    ? `${t('updates.resumeBtn')} : ${compactChapterLabel}`
+                    : t('manga.readAction', { title: compactChapterLabel });
+                return (
+                  <button
+                    type="button"
+                    data-resume-chapter-btn="true"
+                    title={resumeChapter.title}
+                    onClick={() =>
+                      navigate({
+                        name: 'reader',
+                        mangaId: manga.id,
+                        chapterId: resumeChapter.id,
+                      })
+                    }
+                    className="ky-btn-primary inline-flex w-full max-w-full items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold sm:w-auto sm:max-w-[260px]"
+                  >
+                    <Play className="h-4 w-4 shrink-0 fill-current" />
+                    <span className="truncate">{actionLabel}</span>
+                  </button>
+                );
+              })()}
 
               <button
                 type="button"
                 onClick={() =>
                   void toggleFavoriteManga(manga.id, !manga.favorite, manga.libraryStatus)
                 }
-                className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
-                  manga.favorite
-                    ? 'ky-pill-active border-transparent'
-                    : 'ky-btn-secondary'
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium transition-all duration-200 ${
+                  manga.favorite ? 'ky-chip-active' : 'ky-btn-secondary'
                 }`}
               >
                 <Heart
-                  className={`h-4 w-4 ${manga.favorite ? 'fill-current text-[var(--ky-accent-text)]' : ''}`}
+                  className={`h-4 w-4 stroke-[1.75] ${manga.favorite ? 'fill-current' : ''}`}
                 />
                 {manga.favorite ? t('manga.inLibrary') : t('manga.addToLibrary')}
               </button>
@@ -416,9 +558,9 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
             </div>
 
             {manga.favorite && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ky-text-muted)]">
-                  <Tag className="h-3.5 w-3.5 text-violet-400" />
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span className="ky-muted inline-flex items-center gap-1.5 text-xs font-medium">
+                  <Tag className="h-3.5 w-3.5 stroke-[1.75]" />
                   {t('categories.label')}:
                 </span>
                 {customCategories.map((cat) => {
@@ -436,10 +578,8 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                           : [...activeCats, cat];
                         void setMangaCategories(manga.id, next);
                       }}
-                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                        assigned
-                          ? 'ky-pill-active border-transparent'
-                          : 'ky-btn-secondary'
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-all duration-200 ${
+                        assigned ? 'ky-chip-active' : 'ky-chip'
                       }`}
                     >
                       {cat}
@@ -464,13 +604,13 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                     value={newCatInput}
                     onChange={(e) => setNewCatInput(e.target.value)}
                     placeholder={t('categories.newPlaceholder')}
-                    className="ky-input w-36 rounded-lg px-2.5 py-1 text-xs"
+                    className="ky-input w-44 rounded-full px-3.5 py-1 text-xs"
                   />
                   <button
                     type="submit"
                     disabled={!newCatInput.trim()}
                     title={t('categories.addBtn')}
-                    className="ky-btn-secondary inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium disabled:opacity-40"
+                    className="ky-btn-secondary inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium disabled:opacity-40"
                   >
                     <Plus className="h-3 w-3" />
                     {t('categories.addBtn')}
@@ -480,9 +620,9 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
             )}
 
             {/* Menu déroulant changement de source */}
-            <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[var(--ky-border)] bg-[var(--ky-surface-2)] p-3 sm:gap-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-[var(--ky-text-muted)]">
-                <Layers className="h-4 w-4 text-sky-400" />
+            <div className="ky-surface-2 flex flex-wrap items-center gap-2 rounded-2xl p-2.5 sm:gap-2.5">
+              <div className="ky-muted flex items-center gap-1.5 text-xs font-medium">
+                <Layers className="h-4 w-4 stroke-[1.75]" />
                 {t('manga.activeSource')}
               </div>
               <CustomSelect
@@ -507,6 +647,8 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                 })}
                 onChange={(val) => {
                   autoFetchedKeyRef.current = '';
+                  setSelectedSourceOverride(val);
+                  replaceHashSilently({ name: 'manga', mangaId: manga.id, sourceId: val });
                   void setPreferredSource(manga.id, val);
                 }}
               />
@@ -515,7 +657,7 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                 type="button"
                 onClick={() => void refreshFromActiveSource()}
                 disabled={syncing}
-                className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium"
+                className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
                 {t('common.refresh')}
@@ -525,7 +667,7 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                 type="button"
                 onClick={() => void handleFindOtherSources()}
                 disabled={matchingOtherSources}
-                className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium"
+                className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
               >
                 {matchingOtherSources ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -539,7 +681,7 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                   href={activeLink.sourceMangaUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium"
+                  className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   {t('manga.openOnWebsite')}
@@ -560,26 +702,37 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
       )}
 
       {(syncError?.kind === 'error' || downloadError) && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+        <div className="ky-status-danger rounded-xl border p-3.5 text-sm">
           {downloadError ?? (syncError?.kind === 'error' ? syncError.message : '')}
         </div>
       )}
 
       {/* Liste des chapitres */}
-      <section className="ky-surface space-y-4 rounded-3xl border p-4 sm:p-5">
+      <section className="ky-surface space-y-3 rounded-2xl border p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5">
-            <BookOpen className="h-4 w-4 text-[var(--ky-accent-text)]" />
-            <h2 className="ky-heading text-base font-semibold">
+          <div className="flex items-center gap-2">
+            <BookOpen className="ky-muted h-4 w-4 stroke-[1.75]" />
+            <h2 className="ky-heading text-sm font-semibold tabular-nums">
               {t('manga.chaptersTitle', { count: chapters.length })}
             </h2>
             {offlineEntries.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+              <span className="ky-status-success inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums">
                 <HardDrive className="h-3 w-3" />
-                {t('manga.offlineCount', { count: offlineEntries.length })}
+                {t('manga.offlineCount', { count: activeSourceOfflineEntries.length })}
               </span>
             )}
-            {syncing && <Loader2 className="h-4 w-4 animate-spin text-[var(--ky-accent)]" />}
+            {activeSourceOfflineEntries.length > 0 && (
+              <button
+                type="button"
+                data-remove-all-offline="true"
+                onClick={() => void removeAllOfflineChaptersForManga(manga.id, activeSourceId || undefined)}
+                className="ky-status-danger inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85"
+              >
+                <Trash2 className="h-3 w-3" />
+                {t('manga.removeAllOffline', { count: activeSourceOfflineEntries.length })}
+              </button>
+            )}
+            {syncing && <Loader2 className="ky-muted h-4 w-4 animate-spin" />}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -588,13 +741,13 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
               value={chapterQuery}
               onChange={(e) => setChapterQuery(e.target.value)}
               placeholder={t('manga.filterChapter')}
-              className="ky-input w-full rounded-xl px-3 py-1.5 text-xs sm:w-44"
+              className="ky-input w-full rounded-full px-3.5 py-1.5 text-xs sm:w-44"
             />
             <button
               type="button"
               onClick={() => setOnlyUnread((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
-                onlyUnread ? 'ky-pill-active border-transparent' : 'ky-btn-secondary'
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all duration-200 ${
+                onlyUnread ? 'ky-chip-active' : 'ky-btn-secondary'
               }`}
             >
               {t('manga.unreadOnly')}
@@ -602,7 +755,7 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
             <button
               type="button"
               onClick={() => setSortDesc((v) => !v)}
-              className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium"
+              className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
               {sortDesc ? t('manga.sortNewest') : t('manga.sortOldest')}
@@ -617,16 +770,16 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                     void handleDownloadUnreadChapters();
                   }
                 }}
-                className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium"
+                className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
               >
                 {batchDownloading ? (
                   <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--ky-accent-text)]" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     {t('manga.cancelDownload')}
                   </>
                 ) : (
                   <>
-                    <Download className="h-3.5 w-3.5 text-sky-400" />
+                    <Download className="h-3.5 w-3.5" />
                     {t('manga.downloadUnread')}
                   </>
                 )}
@@ -643,9 +796,9 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                     chapters.some((c) => !c.read),
                   )
                 }
-                className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium"
+                className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
               >
-                <CheckCheck className="h-3.5 w-3.5 text-emerald-400" />
+                <CheckCheck className="h-3.5 w-3.5" />
                 {chapters.some((c) => !c.read) ? t('manga.markAllRead') : t('manga.markAllUnread')}
               </button>
             )}
@@ -653,14 +806,14 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
         </div>
 
         {orderedChapters.length === 0 && !syncing ? (
-          <p className="ky-soft py-8 text-center text-sm">{t('manga.noChapters')}</p>
+          <p className="ky-soft py-6 text-center text-sm">{t('manga.noChapters')}</p>
         ) : (
-          <div className="divide-y divide-[var(--ky-border)] overflow-hidden rounded-2xl border border-[var(--ky-border)] bg-[var(--ky-surface-2)]">
+          <div className="divide-y divide-[var(--ky-border)] overflow-hidden rounded-xl border border-[var(--ky-border)] bg-[var(--ky-surface-2)]">
             {orderedChapters.map((chapter) => (
               <div
                 key={chapter.id}
-                className={`flex items-center justify-between gap-2 px-3 py-2.5 transition hover:bg-[var(--ky-surface-hover)] sm:gap-4 sm:px-4 sm:py-3 ${
-                  chapter.read ? 'opacity-55' : ''
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-[var(--ky-surface-hover)] sm:gap-4 ${
+                  chapter.read ? 'opacity-60' : ''
                 }`}
               >
                 <button
@@ -670,24 +823,24 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                   }
                   className="min-w-0 flex-1 text-left"
                 >
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <span className="ky-heading truncate text-xs font-medium sm:text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="ky-heading truncate text-xs font-medium sm:text-[13px]">
                       {chapter.title}
                     </span>
                     {chapter.isNew && !chapter.read && (
-                      <span className="ky-accent-badge rounded px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                      <span className="ky-accent-badge rounded px-1.5 py-0.5 text-[10px] font-medium">
                         {t('common.new')}
                       </span>
                     )}
                     {chapter.lastPageRead > 0 && !chapter.read && (
-                      <span className="text-xs font-medium text-[var(--ky-accent-text)]">
-                        · {t('updates.pageProgress', { page: chapter.lastPageRead + 1 })}
+                      <span className="ky-accent-text font-mono text-[11px] font-medium tabular-nums">
+                        {t('updates.pageProgress', { page: chapter.lastPageRead + 1 })}
                         {chapter.totalPages > 0 ? `/${chapter.totalPages}` : ''}
                       </span>
                     )}
                   </div>
                   {chapter.publishedAt && (
-                    <p className="ky-soft mt-0.5 text-[11px] sm:text-xs">
+                    <p className="ky-soft mt-0.5 text-[11px] tabular-nums">
                       {formatDate(chapter.publishedAt, {
                         day: 'numeric',
                         month: 'short',
@@ -697,7 +850,7 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                   )}
                 </button>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1">
                   {activeSource && (
                     <>
                       {(() => {
@@ -706,7 +859,7 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                         if (dl) {
                           return (
                             <span
-                              className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2 py-1 text-[11px] font-mono text-rose-300"
+                              className="ky-badge inline-flex h-7 items-center gap-1 rounded-md px-2 font-mono text-[11px] tabular-nums"
                               title={t('manga.downloadingOffline')}
                             >
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -722,11 +875,13 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                                 size: formatBytes(offline.totalBytes),
                               })}
                               onClick={() => void removeOfflineChapter(chapter.id)}
-                              className="group inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-300 hover:bg-rose-500/15 hover:text-rose-300"
+                              className="ky-status-success group inline-flex h-7 items-center gap-1 rounded-md border px-2 font-mono text-[11px] font-medium tabular-nums transition-colors hover:opacity-85"
                             >
                               <HardDrive className="h-3.5 w-3.5 group-hover:hidden" />
                               <Trash2 className="hidden h-3.5 w-3.5 group-hover:block" />
-                              <span className="hidden sm:inline">{formatBytes(offline.totalBytes)}</span>
+                              <span className="hidden sm:inline">
+                                {formatBytes(offline.totalBytes)}
+                              </span>
                             </button>
                           );
                         }
@@ -734,29 +889,34 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                           <button
                             type="button"
                             title={t('manga.downloadOffline')}
+                            aria-label={t('manga.downloadOffline')}
                             onClick={() => void handleDownloadSingleChapter(chapter)}
-                            className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+                            className="ky-muted inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]"
                           >
-                            <Download className="h-4 w-4" />
+                            <Download className="h-4 w-4 stroke-[1.75]" />
                           </button>
                         );
                       })()}
                       <button
                         type="button"
                         title={t('manga.markUpToHere')}
+                        aria-label={t('manga.markUpToHere')}
                         onClick={() => {
-                          const toMark = chapters
-                            .filter((c) => c.orderIndex >= chapter.orderIndex)
-                            .map((c) => c.id);
+                          const idx = canonicalDescChapters.findIndex((c) => c.id === chapter.id);
+                          const toMark =
+                            idx >= 0
+                              ? canonicalDescChapters.slice(idx).map((c) => c.id)
+                              : [chapter.id];
                           void markChaptersReadState(manga.id, activeSource.id, toMark, true);
                         }}
-                        className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+                        className="ky-muted inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]"
                       >
-                        <Check className="h-4 w-4" />
+                        <Check className="h-4 w-4 stroke-[1.75]" />
                       </button>
                       <button
                         type="button"
                         title={chapter.read ? t('manga.markUnread') : t('manga.markRead')}
+                        aria-label={chapter.read ? t('manga.markUnread') : t('manga.markRead')}
                         onClick={() =>
                           void markChaptersReadState(
                             manga.id,
@@ -765,12 +925,12 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                             !chapter.read,
                           )
                         }
-                        className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                        className="ky-muted inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]"
                       >
                         {chapter.read ? (
-                          <EyeOff className="h-4 w-4" />
+                          <EyeOff className="h-4 w-4 stroke-[1.75]" />
                         ) : (
-                          <Eye className="h-4 w-4" />
+                          <Eye className="h-4 w-4 stroke-[1.75]" />
                         )}
                       </button>
                     </>
@@ -782,9 +942,10 @@ export function MangaDetailPage({ mangaId }: { mangaId: string }) {
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
                       title={t('manga.openChapterOnWebsite')}
-                      className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-sky-300"
+                      aria-label={t('manga.openChapterOnWebsite')}
+                      className="ky-muted inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--ky-surface-hover)] hover:text-[var(--ky-text-heading)]"
                     >
-                      <ExternalLink className="h-4 w-4" />
+                      <ExternalLink className="h-4 w-4 stroke-[1.75]" />
                     </a>
                   )}
                 </div>

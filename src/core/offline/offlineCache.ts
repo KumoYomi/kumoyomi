@@ -1,5 +1,6 @@
 import { db } from '@/src/core/db/db';
 import { fetchImageBlob } from '@/src/core/image-loader/blobImageLoader';
+import { getCachedPageBlob } from '@/src/core/image-loader/pageCache';
 import { parserEngine } from '@/src/core/parser/engine';
 import type {
   ChapterEntity,
@@ -42,7 +43,15 @@ export async function downloadChapterOffline(
       throw new DOMException('Download aborted', 'AbortError');
     }
     const page = pages[i]!;
-    const blob = await fetchImageBlob(page.imageUrl, source.baseUrl, 'normal');
+    const cachedBlob = await getCachedPageBlob(page.imageUrl);
+    const blob =
+      cachedBlob ??
+      (await fetchImageBlob(
+        page.imageUrl,
+        page.headers?.Referer ?? source.baseUrl,
+        'normal',
+        signal,
+      ));
     totalBytes += blob.size;
     blobs.push({
       id: `${chapter.id}:${page.index}`,
@@ -92,6 +101,21 @@ export async function removeOfflineChapter(chapterId: string): Promise<void> {
   await db.transaction('rw', [db.offlineChapters, db.chapterPageBlobs], async () => {
     await db.chapterPageBlobs.where('chapterId').equals(chapterId).delete();
     await db.offlineChapters.delete(chapterId);
+  });
+}
+
+export async function removeAllOfflineChaptersForManga(
+  mangaId: string,
+  sourceId?: string,
+): Promise<number> {
+  return db.transaction('rw', [db.offlineChapters, db.chapterPageBlobs], async () => {
+    const entries = await db.offlineChapters.where('mangaId').equals(mangaId).toArray();
+    const targets = sourceId ? entries.filter((e) => e.sourceId === sourceId) : entries;
+    for (const entry of targets) {
+      await db.chapterPageBlobs.where('chapterId').equals(entry.chapterId).delete();
+      await db.offlineChapters.delete(entry.chapterId);
+    }
+    return targets.length;
   });
 }
 
