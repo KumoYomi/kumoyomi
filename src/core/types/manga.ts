@@ -155,6 +155,30 @@ export interface BackgroundUpdateEvent {
   dismissedAt?: number;
 }
 
+export interface SyncTombstones {
+  repositories: Record<string, number>;
+  sources: Record<string, number>;
+  mangas: Record<string, number>;
+  history: Record<string, number>;
+}
+
+export type GoogleDriveSyncStatus = 'idle' | 'syncing' | 'ok' | 'needs_reauth' | 'error';
+
+export interface GoogleDriveSyncSettings {
+  connected: boolean;
+  clientId?: string;
+  accountEmail?: string;
+  autoSync: boolean;
+  syncIntervalMinutes: number;
+  lastSyncAt?: number;
+  lastSyncStatus?: GoogleDriveSyncStatus;
+  lastSyncError?: string;
+  remoteFileId?: string;
+  remoteFileSizeBytes?: number;
+  remoteModifiedAt?: number;
+  deviceId?: string;
+}
+
 export interface AppSettings {
   id: 'default';
   language?: AppLocale;
@@ -178,11 +202,34 @@ export interface AppSettings {
   updateIntervalMinutes: number;
   updateCheckStatuses?: LibraryStatus[];
   lastBackgroundUpdateEvent?: BackgroundUpdateEvent;
+  googleDriveSync?: GoogleDriveSyncSettings;
+  syncTombstones?: SyncTombstones;
   autoOpenCloudflarePopup?: boolean;
   autoDeleteOfflineOnRead?: boolean;
   desktopNotifications?: boolean;
   customCategories?: string[];
   lastGlobalUpdateCheck?: number;
+}
+
+export type SyncableAppSettings = Omit<
+  AppSettings,
+  'id' | 'lastGlobalUpdateCheck' | 'lastBackgroundUpdateEvent' | 'googleDriveSync' | 'syncTombstones'
+>;
+
+export interface KumoYomiSyncPayload {
+  schemaVersion: 2;
+  syncedAt: number;
+  deviceId: string;
+  appVersion: string;
+  repositories: RepositoryRecord[];
+  templates: TemplateRecord[];
+  sources: InstalledSourceRecord[];
+  mangas: MangaEntity[];
+  mangaSources: MangaSourceLink[];
+  chapters: ChapterEntity[];
+  history: ReadingHistoryEntry[];
+  settings: SyncableAppSettings;
+  tombstones: SyncTombstones;
 }
 
 export interface KumoYomiBackupPayload {

@@ -34,7 +34,9 @@ export type BackgroundMessage =
   | { type: 'CLEAR_CF_PROXY_TABS' }
   | { type: 'OPEN_EXTENSION_APP'; hash?: string }
   | { type: 'TEST_NOTIFICATION' }
-  | { type: 'GET_NOTIFICATION_PERMISSION' };
+  | { type: 'GET_NOTIFICATION_PERMISSION' }
+  | { type: 'GDRIVE_SYNC_NOW'; mode?: 'merge' | 'push' | 'pull'; interactive?: boolean }
+  | { type: 'GDRIVE_SET_ALARM'; enabled: boolean; intervalMinutes: number };
 
 export interface TestNotificationResult {
   ok: boolean;
@@ -80,6 +82,11 @@ interface ExtensionRuntimeLike {
     };
   };
   storage?: {
+    local?: {
+      get(keys: string | string[]): Promise<Record<string, unknown>>;
+      set(items: Record<string, unknown>): Promise<void>;
+      remove(keys: string | string[]): Promise<void>;
+    };
     session?: {
       get(keys: string | string[]): Promise<Record<string, unknown>>;
       set(items: Record<string, unknown>): Promise<void>;
@@ -93,6 +100,10 @@ interface ExtensionRuntimeLike {
         ) => void,
       ): void;
     };
+  };
+  identity?: {
+    getRedirectURL(path?: string): string;
+    launchWebAuthFlow(details: { url: string; interactive?: boolean }): Promise<string>;
   };
 }
 
@@ -152,6 +163,18 @@ export async function checkOriginPermission(baseUrl: string): Promise<boolean> {
     return await api.permissions.contains({ origins: [`${origin}/*`] });
   } catch {
     return true;
+  }
+}
+
+export function requestGoogleApisOriginPermission(): Promise<boolean> {
+  const api = getApi();
+  if (!api?.permissions) return Promise.resolve(true);
+  try {
+    return api.permissions
+      .request({ origins: ['https://www.googleapis.com/*', 'https://oauth2.googleapis.com/*'] })
+      .catch(() => false);
+  } catch {
+    return Promise.resolve(false);
   }
 }
 

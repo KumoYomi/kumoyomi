@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Bell,
   BookMarked,
+  Cloud,
   Compass,
   FolderGit2,
   Menu,
@@ -58,10 +59,10 @@ function readExtensionVersion(): string {
     return (
       g.browser?.runtime?.getManifest?.().version ??
       g.chrome?.runtime?.getManifest?.().version ??
-      '0.5.0'
+      '0.6.0'
     );
   } catch {
-    return '0.5.0';
+    return '0.6.0';
   }
 }
 
@@ -376,8 +377,32 @@ export function AppShell({ route, children }: AppShellProps) {
         </nav>
 
         {isRail ? (
-          <div className="ky-soft border-t border-[var(--ky-border)] py-3 text-center font-mono text-[10px]">
-            v{extVersion}
+          <div className="flex flex-col items-center gap-2 border-t border-[var(--ky-border)] py-3">
+            {settings?.googleDriveSync?.connected && (
+              <a
+                href={buildHashUrl({ name: 'settings' })}
+                data-sidebar-sync-status="true"
+                title={
+                  settings.googleDriveSync.lastSyncStatus === 'needs_reauth'
+                    ? `${t('sync.sidebarLabel')} — ${t('sync.statusNeedsReauth')}`
+                    : settings.googleDriveSync.lastSyncAt
+                      ? `${t('sync.sidebarLabel')} · ${formatTime(settings.googleDriveSync.lastSyncAt)}`
+                      : t('sync.sidebarLabel')
+                }
+                aria-label={t('sync.sidebarLabel')}
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-[var(--ky-surface-hover)] ${
+                  settings.googleDriveSync.lastSyncStatus === 'needs_reauth' ||
+                  settings.googleDriveSync.lastSyncStatus === 'error'
+                    ? 'text-[var(--ky-warning-text)]'
+                    : settings.googleDriveSync.lastSyncStatus === 'syncing'
+                      ? 'animate-pulse text-[var(--ky-info-text)]'
+                      : 'text-[var(--ky-success-text)]'
+                }`}
+              >
+                <Cloud className="h-3.5 w-3.5 stroke-[1.75]" />
+              </a>
+            )}
+            <div className="ky-soft text-center font-mono text-[10px]">v{extVersion}</div>
           </div>
         ) : (
           <div className="space-y-2 border-t border-[var(--ky-border)] px-4 py-3 text-xs text-[var(--ky-text-muted)]">
@@ -395,6 +420,52 @@ export function AppShell({ route, children }: AppShellProps) {
                   : t('shell.never')}
               </span>
             </div>
+            {settings?.googleDriveSync?.connected && (
+              <a
+                href={buildHashUrl({ name: 'settings' })}
+                data-sidebar-sync-status="true"
+                title={
+                  settings.googleDriveSync.accountEmail
+                    ? `${t('sync.sidebarLabel')} · ${settings.googleDriveSync.accountEmail}`
+                    : t('sync.sidebarLabel')
+                }
+                className="-mx-1.5 flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 transition-colors hover:bg-[var(--ky-surface-hover)]"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Cloud
+                    className={`h-3.5 w-3.5 shrink-0 stroke-[1.75] ${
+                      settings.googleDriveSync.lastSyncStatus === 'needs_reauth' ||
+                      settings.googleDriveSync.lastSyncStatus === 'error'
+                        ? 'text-[var(--ky-warning-text)]'
+                        : settings.googleDriveSync.lastSyncStatus === 'syncing'
+                          ? 'animate-pulse text-[var(--ky-info-text)]'
+                          : 'text-[var(--ky-success-text)]'
+                    }`}
+                  />
+                  <span className="truncate">{t('sync.sidebarLabel')}</span>
+                </span>
+                <span
+                  className={`shrink-0 truncate text-[11px] font-medium tabular-nums ${
+                    settings.googleDriveSync.lastSyncStatus === 'needs_reauth' ||
+                    settings.googleDriveSync.lastSyncStatus === 'error'
+                      ? 'text-[var(--ky-warning-text)]'
+                      : settings.googleDriveSync.lastSyncStatus === 'syncing'
+                        ? 'text-[var(--ky-info-text)]'
+                        : 'text-[var(--ky-success-text)]'
+                  }`}
+                >
+                  {settings.googleDriveSync.lastSyncStatus === 'syncing'
+                    ? t('sync.statusSyncing')
+                    : settings.googleDriveSync.lastSyncStatus === 'needs_reauth'
+                      ? t('sync.sidebarReconnect')
+                      : settings.googleDriveSync.lastSyncStatus === 'error'
+                        ? t('common.error')
+                        : settings.googleDriveSync.lastSyncAt
+                          ? formatTime(settings.googleDriveSync.lastSyncAt)
+                          : t('sync.statusConnected')}
+                </span>
+              </a>
+            )}
             <div className="flex items-center justify-between gap-2 pt-0.5">
               <span>{t('shell.languageLabel')}</span>
               <CustomSelect

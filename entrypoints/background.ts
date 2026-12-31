@@ -18,9 +18,15 @@ import {
 } from '@/src/core/extension/dnrRules';
 import { proxyFetchInOpenTab } from '@/src/core/extension/tabProxy';
 import { translate } from '@/src/core/i18n';
+import {
+  DEFAULT_GOOGLE_SYNC_INTERVAL_MINUTES,
+  registerInProcessSyncPostApplyHook,
+  syncWithGoogleDrive,
+} from '@/src/core/sync/googleDriveSync';
 import { checkLibraryUpdates } from '@/src/core/updater/updateChecker';
 
 const UPDATE_ALARM_NAME = 'kumoyomi-check-updates';
+const GDRIVE_SYNC_ALARM_NAME = 'kumoyomi-gdrive-sync';
 const NEW_CHAPTERS_NOTIF_ID = 'kumoyomi-new-chapters';
 const TEST_NOTIF_PREFIX = 'kumoyomi-test-notif';
 
@@ -101,6 +107,40 @@ async function runUpdateCheckOnce(): Promise<UpdateCheckSummary> {
   return activeUpdateCheckPromise;
 }
 
+async function configureGoogleSyncAlarm(
+  enabled?: boolean,
+  intervalMinutes?: number,
+  forceReset = false,
+): Promise<void> {
+  const settings = await getOrCreateSettings();
+  const cfg = settings.googleDriveSync;
+  const shouldRun =
+    enabled !== undefined
+      ? Boolean(enabled && cfg?.connected)
+      : Boolean(cfg?.connected && cfg?.autoSync !== false);
+
+  if (!shouldRun) {
+    await browser.alarms.clear(GDRIVE_SYNC_ALARM_NAME);
+    return;
+  }
+
+  const minutes = Math.max(
+    15,
+    intervalMinutes ?? cfg?.syncIntervalMinutes ?? DEFAULT_GOOGLE_SYNC_INTERVAL_MINUTES,
+  );
+  if (!forceReset && browser.alarms?.get) {
+    const existing = await browser.alarms.get(GDRIVE_SYNC_ALARM_NAME).catch(() => undefined);
+    if (existing && existing.periodInMinutes === minutes) {
+      return;
+    }
+  }
+  await browser.alarms.clear(GDRIVE_SYNC_ALARM_NAME);
+  await browser.alarms.create(GDRIVE_SYNC_ALARM_NAME, {
+    delayInMinutes: minutes,
+    periodInMinutes: minutes,
+  });
+}
+
 async function syncStoredSourcesDnr(): Promise<void> {
   try {
     const sources = await db.sources.toArray();
@@ -113,6 +153,11 @@ async function syncStoredSourcesDnr(): Promise<void> {
 export default defineBackground(() => {
   registerInProcessTabProxyHandler(proxyFetchInOpenTab);
   registerInProcessBadgeHandler(updateBadgeCount);
+  registerInProcessSyncPostApplyHook(async () => {
+    await syncStoredSourcesDnr();
+    await configureUpdateAlarm(undefined, false);
+    await syncBadgeFromDb();
+  });
 
   browser.tabs?.onRemoved?.addListener((tabId) => {
     void pruneClosedManagedProxyTab(tabId);
@@ -132,6 +177,7 @@ export default defineBackground(() => {
     void (async () => {
       await syncStoredSourcesDnr();
       await configureUpdateAlarm(undefined, false);
+      await configureGoogleSyncAlarm(undefined, undefined, false);
       await syncBadgeFromDb();
       if (details.reason === 'install') {
         await openOrFocusAppTab();
@@ -144,7 +190,12 @@ export default defineBackground(() => {
       await closeManagedProxyTabs();
       await syncStoredSourcesDnr();
       await configureUpdateAlarm(undefined, false);
+      await configureGoogleSyncAlarm(undefined, undefined, false);
       await syncBadgeFromDb();
+      const settings = await getOrCreateSettings();
+      if (settings.googleDriveSync?.connected && settings.googleDriveSync.autoSync !== false) {
+        void syncWithGoogleDrive({ mode: 'merge', interactive: false }).catch(() => {});
+      }
     })();
   });
 
@@ -153,6 +204,19 @@ export default defineBackground(() => {
   });
 
   browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === GDRIVE_SYNC_ALARM_NAME) {
+      void (async () => {
+        try {
+          const settings = await getOrCreateSettings();
+          if (settings.googleDriveSync?.connected && settings.googleDriveSync.autoSync !== false) {
+            await syncWithGoogleDrive({ mode: 'merge', interactive: false });
+          }
+        } catch (err) {
+          console.warn('[KumoYomi Background] Google Drive sync alarm failed:', err);
+        }
+      })();
+      return;
+    }
     if (alarm.name !== UPDATE_ALARM_NAME) return;
     void (async () => {
       try {
@@ -307,6 +371,19 @@ export default defineBackground(() => {
             // Optional API
           }
           sendResponse({ permissionLevel });
+          break;
+        }
+        case 'GDRIVE_SYNC_NOW': {
+          const syncRes = await syncWithGoogleDrive({
+            mode: message.mode ?? 'merge',
+            interactive: Boolean(message.interactive),
+          });
+          sendResponse(syncRes);
+          break;
+        }
+        case 'GDRIVE_SET_ALARM': {
+          await configureGoogleSyncAlarm(message.enabled, message.intervalMinutes, true);
+          sendResponse({ ok: true });
           break;
         }
         case 'OPEN_EXTENSION_APP': {

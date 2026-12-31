@@ -26,6 +26,7 @@ import {
   type UpdateCheckSummary,
 } from '@/src/core/extension/browserBridge';
 import { useTranslation } from '@/src/core/i18n';
+import { recordSyncTombstone, scheduleDebouncedCloudSync } from '@/src/core/sync/syncTriggers';
 import { checkLibraryUpdates } from '@/src/core/updater/updateChecker';
 
 type ContextMenuPayload =
@@ -176,6 +177,17 @@ export function UpdatesPage() {
   async function handleRemoveHistoryEntry(entryId: string) {
     setContextMenu(null);
     await db.history.delete(entryId);
+    await recordSyncTombstone('history', entryId);
+    scheduleDebouncedCloudSync();
+  }
+
+  async function handleClearAllHistory() {
+    const keys = await db.history.toCollection().primaryKeys();
+    await db.history.clear();
+    if (keys.length > 0) {
+      await recordSyncTombstone('history', keys);
+      scheduleDebouncedCloudSync();
+    }
   }
 
   async function handleDismissSingleChapter(chapterId: string) {
@@ -307,7 +319,7 @@ export function UpdatesPage() {
               )}
               <button
                 type="button"
-                onClick={() => void db.history.clear()}
+                onClick={() => void handleClearAllHistory()}
                 className="ky-btn-secondary inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium hover:text-[var(--ky-danger-text)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />

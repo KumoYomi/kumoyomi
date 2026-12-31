@@ -1,6 +1,7 @@
 import { db, getOrCreateSettings, hashStableId, normalizeMangaKey } from '@/src/core/db/db';
 import { notifyBadgeCount } from '@/src/core/extension/browserBridge';
 import { isLowResCoverUrl, shouldReplaceCoverUrl } from '@/src/core/parser/coverQuality';
+import { scheduleDebouncedCloudSync } from '@/src/core/sync/syncTriggers';
 import type {
   AppSettings,
   ChapterEntity,
@@ -242,6 +243,7 @@ export async function toggleFavoriteManga(
     await db.chapters.where('mangaId').equals(mangaId).modify({ isNew: false });
     void syncUnreadNewBadge().catch(() => {});
   }
+  scheduleDebouncedCloudSync();
 }
 
 export async function setPreferredSource(mangaId: string, sourceId: string): Promise<void> {
@@ -261,6 +263,7 @@ export async function setPreferredSource(mangaId: string, sourceId: string): Pro
       updatedAt: Date.now(),
     });
   });
+  scheduleDebouncedCloudSync();
 }
 
 export async function syncUnreadNewBadge(): Promise<void> {
@@ -304,6 +307,7 @@ export async function markChaptersReadState(
 
   if (chapterIds.length > 0) {
     void syncUnreadNewBadge().catch(() => {});
+    scheduleDebouncedCloudSync();
   }
 }
 
@@ -322,6 +326,7 @@ export async function setMangaCategories(mangaId: string, categories: string[]):
     categories: clean,
     updatedAt: Date.now(),
   });
+  scheduleDebouncedCloudSync();
 }
 
 export async function addCustomCategory(rawName: string): Promise<string[]> {
@@ -334,6 +339,7 @@ export async function addCustomCategory(rawName: string): Promise<string[]> {
   }
   const next = [...existing, trimmed];
   await db.settings.put({ ...settings, customCategories: next });
+  scheduleDebouncedCloudSync();
   return next;
 }
 
@@ -346,12 +352,14 @@ export async function removeCustomCategory(name: string): Promise<string[]> {
   await db.settings.put({ ...settings, customCategories: next });
 
   const allMangas = await db.mangas.toArray();
+  const now = Date.now();
   for (const m of allMangas) {
     if (m.categories?.some((c) => c.toLowerCase() === targetLower)) {
       const updatedCats = m.categories.filter((c) => c.toLowerCase() !== targetLower);
-      await db.mangas.update(m.id, { categories: updatedCats });
+      await db.mangas.update(m.id, { categories: updatedCats, updatedAt: now });
     }
   }
+  scheduleDebouncedCloudSync();
   return next;
 }
 
@@ -377,14 +385,18 @@ export async function setMangaReadingPreferences(
     updates.preferredReadingDirection = patch.readingDirection;
   }
   if (Object.keys(updates).length === 0) return;
+  updates.updatedAt = Date.now();
   await db.mangas.update(mangaId, updates);
+  scheduleDebouncedCloudSync();
 }
 
 export async function clearMangaReadingPreferences(mangaId: string): Promise<void> {
   await db.mangas.update(mangaId, {
     preferredReaderMode: undefined,
     preferredReadingDirection: undefined,
+    updatedAt: Date.now(),
   });
+  scheduleDebouncedCloudSync();
 }
 
 export async function recordChapterProgress(params: {
@@ -437,4 +449,5 @@ export async function recordChapterProgress(params: {
   });
 
   void syncUnreadNewBadge().catch(() => {});
+  scheduleDebouncedCloudSync();
 }

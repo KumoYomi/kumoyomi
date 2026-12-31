@@ -541,4 +541,78 @@ export const es: TranslationDict = {
   'explore.hidePartialResults': 'Ocultar resultados parciales',
   'manga.removeAllOffline': 'Borrar sin conexión ({{count}})',
   'reader.savedForMangaReset': 'Guardado para este manga · Restablecer',
+
+  // v0.6.0 Sincronización con Google Drive
+  'sync.title': 'Sincronización con Google Drive',
+  'sync.subtitle':
+    'Sincroniza en 1 clic tu biblioteca, progreso de lectura, fuentes y ajustes en la carpeta oculta privada appDataFolder de tu Google Drive. Cero servidores de KumoYomi.',
+  'sync.statusConnected': 'Conectado',
+  'sync.statusSyncing': 'Sincronizando...',
+  'sync.statusNeedsReauth': 'Reconexión necesaria',
+  'sync.statusDisconnected': 'No conectado',
+  'sync.statusError': 'Error de sincr.',
+  'sync.sidebarLabel': 'Sincr. nube',
+  'sync.sidebarReconnect': 'Reconectar',
+  'sync.accountLabel': 'Cuenta',
+  'sync.redirectUriLabel': 'URI de redirección OAuth',
+  'sync.copyUri': 'Copiar',
+  'sync.copiedUri': 'Copiado',
+  'sync.clientIdLabel': 'Client ID de OAuth de Google',
+  'sync.clientIdPlaceholder': '1234567890-xxxx.apps.googleusercontent.com',
+  'sync.saveClientId': 'Guardar',
+  'sync.guideToggle': 'Guía de configuración (2 min)',
+  'sync.guideStep1':
+    'Abre Google Cloud Console → crea o selecciona un proyecto → habilita la API de Google Drive.',
+  'sync.guideStep2':
+    'Ve a Credenciales → Crear credenciales → ID de cliente de OAuth → tipo: Aplicación web.',
+  'sync.guideStep3':
+    'En URI de redireccionamiento autorizados, pega la URI de redirección OAuth de arriba (y añade tu correo de Google como usuario de prueba en la pantalla de consentimiento si está en modo Prueba).',
+  'sync.guideStep4':
+    'Copia el Client ID generado terminado en .apps.googleusercontent.com, pégalo arriba y haz clic en Conectar Google Drive.',
+  'sync.connectBtn': 'Conectar Google Drive',
+  'sync.reconnectBtn': 'Reconectar',
+  'sync.syncNowBtn': 'Sincronizar ahora',
+  'sync.disconnectBtn': 'Desconectar',
+  'sync.lastSyncLabel': 'Última sincr.: {{when}}',
+  'sync.neverSynced': 'Sin sincronizar aún',
+  'sync.cloudSizeLabel': 'Archivo en la nube: {{size}}',
+  'sync.autoSyncDesc':
+    'Sincronizar automáticamente tus cambios en segundo plano y al iniciar el navegador.',
+  'sync.frequencyLabel': 'Frecuencia de sincronización',
+  'sync.every15m': 'Cada 15 minutos',
+  'sync.every30m': 'Cada 30 minutos',
+  'sync.every1h': 'Cada hora',
+  'sync.every3h': 'Cada 3 horas',
+  'sync.advancedToggle': 'Opciones avanzadas',
+  'sync.pushBtn': 'Subir a la nube',
+  'sync.pullBtn': 'Restaurar desde la nube',
+  'sync.confirmPushTitle': '¿Sobrescribir los datos de la nube con este dispositivo?',
+  'sync.confirmPushDesc':
+    'Se subirán tu biblioteca local, progreso, fuentes y ajustes directamente sobre el archivo de Google Drive sin combinar los cambios remotos.',
+  'sync.confirmPullTitle': '¿Reemplazar los datos locales con la copia de la nube?',
+  'sync.confirmPullDesc':
+    'Tu biblioteca local, progreso, fuentes y ajustes se reemplazarán por el archivo de Google Drive. Las descargas sin conexión no se eliminan.',
+  'sync.confirmActionBtn': 'Confirmar',
+  'sync.connectedAndSynced':
+    'Google Drive conectado ({{mangas}} manga(s), {{sources}} fuente(s) sincronizada(s)).',
+  'sync.syncSuccessUpToDate': 'Ya está actualizado con Google Drive.',
+  'sync.syncSuccessMerged':
+    'Sincronizado con Google Drive ({{mangas}} manga(s), {{sources}} fuente(s), {{chapters}} capítulo(s)).',
+  'sync.pushSuccess':
+    'Datos locales subidos a Google Drive ({{mangas}} manga(s), {{sources}} fuente(s)).',
+  'sync.pullSuccess':
+    'Biblioteca local restaurada desde Google Drive ({{mangas}} manga(s), {{sources}} fuente(s)).',
+  'sync.disconnectedOk': 'Google Drive desconectado. Tus datos locales permanecen intactos.',
+  'sync.errorMissingClientId': 'Introduce primero tu Client ID de OAuth de Google.',
+  'sync.errorPermissionDenied':
+    'Se denegó el permiso para acceder a las API de Google (googleapis.com).',
+  'sync.errorCancelled': 'Inicio de sesión de Google cancelado.',
+  'sync.errorExtensionOnly':
+    'El inicio de sesión con Google Drive solo está disponible en la extensión instalada.',
+  'sync.syncFailed': 'Error al sincronizar con Google Drive.',
+  'sync.extensionOnlyHint':
+    'Instala KumoYomi como extensión del navegador para obtener tu URI de redirección OAuth y conectar Google Drive.',
+  'sync.customOAuthToggle': 'Client ID de Google personalizado (avanzado)',
+  'sync.customClientIdPlaceholder': 'Usando conexión integrada de KumoYomi (opcional)',
+  'sync.resetClientId': 'Restablecer',
 } satisfies TranslationDict;

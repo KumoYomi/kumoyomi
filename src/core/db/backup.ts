@@ -149,6 +149,8 @@ export async function exportBackupPayload(): Promise<KumoYomiBackupPayload> {
       getOrCreateSettings(),
     ]);
 
+  const { googleDriveSync: _omitGoogleDriveSync, ...exportableSettings } = settings;
+
   return {
     schemaVersion: 1,
     exportedAt: Date.now(),
@@ -159,7 +161,7 @@ export async function exportBackupPayload(): Promise<KumoYomiBackupPayload> {
     mangaSources,
     chapters,
     history,
-    settings,
+    settings: exportableSettings,
   };
 }
 
@@ -224,7 +226,16 @@ export async function importBackupJson(
         if (data.mangaSources.length) await db.mangaSources.bulkPut(data.mangaSources);
         if (data.chapters.length) await db.chapters.bulkPut(data.chapters);
         if (data.history.length) await db.history.bulkPut(data.history);
-        await db.settings.put({ ...DEFAULT_APP_SETTINGS, ...data.settings, id: 'default' });
+        const currentSettings = await db.settings.get('default');
+        const { googleDriveSync: _incomingSync, ...cleanIncomingSettings } = data.settings;
+        await db.settings.put({
+          ...DEFAULT_APP_SETTINGS,
+          ...cleanIncomingSettings,
+          ...(currentSettings?.googleDriveSync
+            ? { googleDriveSync: currentSettings.googleDriveSync }
+            : {}),
+          id: 'default',
+        });
         return;
       }
 

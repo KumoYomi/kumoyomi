@@ -4,7 +4,7 @@ export default defineContentScript({
   matches: ['https://kumoyomi.github.io/*'],
   runAt: 'document_idle',
   main() {
-    const version = browser.runtime.getManifest?.().version ?? '0.4.7';
+    const version = browser.runtime.getManifest?.().version ?? '0.6.0';
 
     try {
       document.documentElement.dataset.kumoyomiInstalled = version;

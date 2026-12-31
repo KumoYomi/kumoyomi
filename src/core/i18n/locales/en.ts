@@ -537,4 +537,77 @@ export const en = {
   'explore.hidePartialResults': 'Hide partial matches',
   'manga.removeAllOffline': 'Delete offline ({{count}})',
   'reader.savedForMangaReset': 'Saved for this manga · Reset',
+
+  // v0.6.0 Google Drive Sync
+  'sync.title': 'Google Drive Sync',
+  'sync.subtitle':
+    '1-click sync of your library, reading progress, sources and settings with your private Google Drive hidden appDataFolder. Zero KumoYomi servers.',
+  'sync.statusConnected': 'Connected',
+  'sync.statusSyncing': 'Syncing...',
+  'sync.statusNeedsReauth': 'Reconnect needed',
+  'sync.statusDisconnected': 'Not connected',
+  'sync.statusError': 'Sync error',
+  'sync.sidebarLabel': 'Cloud sync',
+  'sync.sidebarReconnect': 'Reconnect',
+  'sync.accountLabel': 'Account',
+  'sync.redirectUriLabel': 'OAuth Redirect URI',
+  'sync.copyUri': 'Copy',
+  'sync.copiedUri': 'Copied',
+  'sync.clientIdLabel': 'Google OAuth Client ID',
+  'sync.clientIdPlaceholder': '1234567890-xxxx.apps.googleusercontent.com',
+  'sync.saveClientId': 'Save',
+  'sync.guideToggle': 'Setup guide (2 min)',
+  'sync.guideStep1':
+    'Open Google Cloud Console → create or select a project → enable the Google Drive API.',
+  'sync.guideStep2':
+    'Go to Credentials → Create Credentials → OAuth client ID → choose Application type: Web application.',
+  'sync.guideStep3':
+    'Under Authorized redirect URIs, paste the OAuth Redirect URI shown above (and add your Google email as a test user on the OAuth consent screen if in Testing mode).',
+  'sync.guideStep4':
+    'Copy the generated Client ID ending in .apps.googleusercontent.com, paste it above, and click Connect Google Drive.',
+  'sync.connectBtn': 'Connect Google Drive',
+  'sync.reconnectBtn': 'Reconnect',
+  'sync.syncNowBtn': 'Sync now',
+  'sync.disconnectBtn': 'Disconnect',
+  'sync.lastSyncLabel': 'Last sync: {{when}}',
+  'sync.neverSynced': 'Not synced yet',
+  'sync.cloudSizeLabel': 'Cloud file: {{size}}',
+  'sync.autoSyncDesc':
+    'Automatically sync changes in the background and when the browser starts.',
+  'sync.frequencyLabel': 'Sync frequency',
+  'sync.every15m': 'Every 15 minutes',
+  'sync.every30m': 'Every 30 minutes',
+  'sync.every1h': 'Every hour',
+  'sync.every3h': 'Every 3 hours',
+  'sync.advancedToggle': 'Advanced options',
+  'sync.pushBtn': 'Push to cloud',
+  'sync.pullBtn': 'Restore from cloud',
+  'sync.confirmPushTitle': 'Overwrite cloud data with this device?',
+  'sync.confirmPushDesc':
+    'This uploads your current local library, reading progress, sources and settings directly over the Google Drive sync file without merging remote changes.',
+  'sync.confirmPullTitle': 'Replace local data with cloud snapshot?',
+  'sync.confirmPullDesc':
+    'This replaces your local library, reading progress, sources and settings with the latest Google Drive file. Offline chapter downloads stay untouched.',
+  'sync.confirmActionBtn': 'Confirm',
+  'sync.connectedAndSynced':
+    'Google Drive connected ({{mangas}} manga(s), {{sources}} source(s) synced).',
+  'sync.syncSuccessUpToDate': 'Already up to date with Google Drive.',
+  'sync.syncSuccessMerged':
+    'Synced with Google Drive ({{mangas}} manga(s), {{sources}} source(s), {{chapters}} chapter(s)).',
+  'sync.pushSuccess':
+    'Local data uploaded to Google Drive ({{mangas}} manga(s), {{sources}} source(s)).',
+  'sync.pullSuccess':
+    'Local library restored from Google Drive ({{mangas}} manga(s), {{sources}} source(s)).',
+  'sync.disconnectedOk': 'Google Drive disconnected. Your local data remains untouched.',
+  'sync.errorMissingClientId': 'Please enter your Google OAuth Client ID first.',
+  'sync.errorPermissionDenied': 'Permission to access Google APIs (googleapis.com) was denied.',
+  'sync.errorCancelled': 'Google sign-in was cancelled.',
+  'sync.errorExtensionOnly':
+    'Google Drive sign-in is only available inside the installed browser extension.',
+  'sync.syncFailed': 'Google Drive sync failed.',
+  'sync.extensionOnlyHint':
+    'Install KumoYomi as a browser extension to get your OAuth Redirect URI and connect Google Drive.',
+  'sync.customOAuthToggle': 'Custom Google OAuth (advanced / self-hosted)',
+  'sync.customClientIdPlaceholder': 'Using built-in KumoYomi OAuth (optional override)',
+  'sync.resetClientId': 'Reset to default',
 } as const;

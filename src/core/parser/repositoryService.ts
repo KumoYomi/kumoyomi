@@ -1,6 +1,7 @@
 import { db, hashStableId } from '@/src/core/db/db';
 import { syncUnreadNewBadge } from '@/src/core/db/mangaRepository';
 import { sendBackgroundMessage } from '@/src/core/extension/browserBridge';
+import { recordSyncTombstone, scheduleDebouncedCloudSync } from '@/src/core/sync/syncTriggers';
 import {
   BUILT_IN_KEIYOUSHI_TEMPLATES,
   FRENCH_CUSTOM_RECIPES,
@@ -402,6 +403,7 @@ async function deleteOfflineForSources(sourceIds: string[]): Promise<void> {
 }
 
 export async function removeRepository(repoId: string): Promise<void> {
+  const deletedSourceIds: string[] = [];
   await db.transaction(
     'rw',
     [db.repositories, db.templates, db.sources, db.offlineChapters, db.chapterPageBlobs],
@@ -411,16 +413,23 @@ export async function removeRepository(repoId: string): Promise<void> {
       if (tIds.length) await db.templates.bulkDelete(tIds);
       const sIds = await db.sources.where('repoId').equals(repoId).primaryKeys();
       if (sIds.length) {
+        deletedSourceIds.push(...sIds);
         await db.sources.bulkDelete(sIds);
         await deleteOfflineForSources(sIds);
       }
     },
   );
+  await recordSyncTombstone('repositories', repoId);
+  if (deletedSourceIds.length > 0) {
+    await recordSyncTombstone('sources', deletedSourceIds);
+  }
   await syncAllSourceRulesToBackground();
   void syncUnreadNewBadge().catch(() => {});
+  scheduleDebouncedCloudSync();
 }
 
 export async function removeSource(sourceId: string): Promise<void> {
+  let deletedRepoId: string | null = null;
   await db.transaction(
     'rw',
     [db.repositories, db.templates, db.sources, db.offlineChapters, db.chapterPageBlobs],
@@ -436,19 +445,27 @@ export async function removeSource(sourceId: string): Promise<void> {
         ]);
         if (remSources === 0 && remTemplates === 0) {
           await db.repositories.delete(repoId);
+          deletedRepoId = repoId;
         }
       }
     },
   );
+  await recordSyncTombstone('sources', sourceId);
+  if (deletedRepoId) {
+    await recordSyncTombstone('repositories', deletedRepoId);
+  }
   await syncAllSourceRulesToBackground();
   void syncUnreadNewBadge().catch(() => {});
+  scheduleDebouncedCloudSync();
 }
 
 export async function setSourceEnabled(sourceId: string, enabled: boolean): Promise<void> {
   await db.sources.update(sourceId, { enabled, updatedAt: Date.now() });
   await syncAllSourceRulesToBackground();
+  scheduleDebouncedCloudSync();
 }
 
 export async function setSourceFavorite(sourceId: string, favorite: boolean): Promise<void> {
   await db.sources.update(sourceId, { favorite, updatedAt: Date.now() });
+  scheduleDebouncedCloudSync();
 }

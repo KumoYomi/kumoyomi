@@ -5,6 +5,8 @@ import { defineConfig } from 'wxt';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const isAmoListed = process.env.KUMOYOMI_AMO_LISTED === '1';
+const CHROME_MANIFEST_PUBLIC_KEY =
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1RjvB2MwPGOJ/zXdrqDT1qF5KC0BIAAdkh3XzJOY1Fkftt1VcpbdquwA5p+d3H39S8stZ1et7YM+ro6GYLheU2SqlDMCToLqZcCjqIOGrWQk9ExpVr1ivOlF3s38WlRnIZGPNUL3Pz6nHrt3RVY0MqOdqRJ3nmVF1/DND3NmFmJog6BkOqCWlEEcnZKu9Xt8vvoGDXPRwtUt2AXfE0TdlQG1WQ4tUTJ843F0PBABbK18CV5hmpz3kyK0MhsG6Q5Ewk+H75NSflENQhFhKIVd+McPhPhujUTEW70kXY0NdzFhQW+HisL+6MLe6zulZB5MnVSdPhPYedOWdJJDg62RJwIDAQAB';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
@@ -26,7 +28,7 @@ export default defineConfig({
     short_name: 'KumoYomi',
     description:
       '100% local decentralized manga reader and aggregator powered by external JSON source repositories.',
-    version: '0.5.0',
+    version: '0.6.0',
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',
@@ -47,6 +49,7 @@ export default defineConfig({
       'unlimitedStorage',
       'alarms',
       'notifications',
+      'identity',
       'scripting',
       'tabs',
       ...(browser === 'firefox' ? ['tabHide'] : []),
@@ -55,6 +58,7 @@ export default defineConfig({
     ...(isAmoListed
       ? { optional_host_permissions: ['http://*/*', 'https://*/*'] }
       : { host_permissions: ['http://*/*', 'https://*/*'] }),
+    ...(browser !== 'firefox' ? { key: CHROME_MANIFEST_PUBLIC_KEY } : {}),
     ...(browser === 'firefox'
       ? {
           browser_specific_settings: {

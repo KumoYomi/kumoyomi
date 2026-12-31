@@ -209,7 +209,7 @@ export async function syncSourceDnrRules(sources: Array<{ baseUrl: string }>): P
     // MangaDex's official public API policy requires third-party API clients to identify themselves
     // honestly with an app User-Agent (not a spoofed/default browser UA) on api.mangadex.org & uploads.mangadex.org.
     if (hasMangaDexSource) {
-      const extVersion = browser.runtime.getManifest?.()?.version || '0.5.0';
+      const extVersion = browser.runtime.getManifest?.()?.version || '0.6.0';
       const apiUa = `KumoYomi/${extVersion} (+https://github.com/KumoYomi/kumoyomi)`;
       for (const mdHost of ['api.mangadex.org', 'uploads.mangadex.org']) {
         addRules.push({

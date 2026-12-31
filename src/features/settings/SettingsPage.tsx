@@ -2,10 +2,19 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BellRing,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
+  Copy,
   Download,
   Globe,
   HardDrive,
+  Loader2,
+  LogOut,
   Palette,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   Upload,
@@ -25,6 +34,7 @@ import { DEFAULT_APP_SETTINGS, db, getOrCreateSettings } from '@/src/core/db/db'
 import { syncUnreadNewBadge } from '@/src/core/db/mangaRepository';
 import {
   isExtensionContext,
+  requestGoogleApisOriginPermission,
   sendBackgroundMessage,
   type TestNotificationResult,
 } from '@/src/core/extension/browserBridge';
@@ -39,6 +49,20 @@ import { runPageCacheEvictionNow } from '@/src/core/image-loader/pageCache';
 import { clearAllOfflineChapters, formatBytes } from '@/src/core/offline/offlineCache';
 import { clearTabProxyCache } from '@/src/core/parser/httpClient';
 import { syncAllSourceRulesToBackground } from '@/src/core/parser/repositoryService';
+import {
+  DEFAULT_GOOGLE_DRIVE_CLIENT_ID,
+  GoogleDriveAuthError,
+  getGoogleOAuthRedirectUri,
+  resolveEffectiveGoogleClientId,
+} from '@/src/core/sync/googleAuth';
+import {
+  DEFAULT_GOOGLE_SYNC_INTERVAL_MINUTES,
+  connectGoogleDriveAccount,
+  disconnectGoogleDriveAccount,
+  syncWithGoogleDrive,
+  updateGoogleDriveSyncSettings,
+} from '@/src/core/sync/googleDriveSync';
+import { scheduleDebouncedCloudSync } from '@/src/core/sync/syncTriggers';
 import {
   ACCENT_PRESETS,
   CUSTOM_ACCENT_SWATCHES,
@@ -65,8 +89,16 @@ const ALL_LIBRARY_STATUSES: LibraryStatus[] = [
   'dropped',
 ];
 
+const DEVICE_LOCAL_SETTING_KEYS = new Set<keyof AppSettings>([
+  'id',
+  'lastGlobalUpdateCheck',
+  'lastBackgroundUpdateEvent',
+  'googleDriveSync',
+  'syncTombstones',
+]);
+
 export function SettingsPage() {
-  const { locale, t, setLocale } = useTranslation();
+  const { locale, t, formatDate, formatTime, setLocale } = useTranslation();
   const settings = useLiveQuery(
     async () => {
       const row = await db.settings.get('default');
@@ -101,12 +133,31 @@ export function SettingsPage() {
     rawJson: string;
     preview: BackupPreviewSummary;
   } | null>(null);
+  const [gdriveClientIdDraft, setGdriveClientIdDraft] = useState('');
+  const [gdriveBusy, setGdriveBusy] = useState(false);
+  const [gdriveCustomOAuthOpen, setGdriveCustomOAuthOpen] = useState(
+    () => !DEFAULT_GOOGLE_DRIVE_CLIENT_ID,
+  );
+  const [gdriveGuideOpen, setGdriveGuideOpen] = useState(false);
+  const [gdriveAdvancedOpen, setGdriveAdvancedOpen] = useState(false);
+  const [pendingGdriveForceMode, setPendingGdriveForceMode] = useState<'push' | 'pull' | null>(
+    null,
+  );
+  const [copiedRedirectUri, setCopiedRedirectUri] = useState(false);
+  const [gdriveFeedback, setGdriveFeedback] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (settings?.customAccentHex) {
       setCustomHexDraft(settings.customAccentHex);
     }
   }, [settings?.customAccentHex]);
+
+  useEffect(() => {
+    setGdriveClientIdDraft(settings?.googleDriveSync?.clientId ?? '');
+  }, [settings?.googleDriveSync?.clientId]);
 
   useEffect(() => {
     if (!isExtensionContext()) return;
@@ -156,6 +207,13 @@ export function SettingsPage() {
         type: 'SET_UPDATE_ALARM',
         intervalMinutes: patch.updateIntervalMinutes,
       });
+    }
+    if (
+      Object.keys(patch).some(
+        (key) => !DEVICE_LOCAL_SETTING_KEYS.has(key as keyof AppSettings),
+      )
+    ) {
+      scheduleDebouncedCloudSync();
     }
   }
 
@@ -292,6 +350,178 @@ export function SettingsPage() {
   }
 
   const currentSettings = settings ?? DEFAULT_APP_SETTINGS;
+  const gdriveCfg = currentSettings.googleDriveSync;
+  const isGdriveConnected = Boolean(gdriveCfg?.connected);
+  const isGdriveSyncing = gdriveBusy || gdriveCfg?.lastSyncStatus === 'syncing';
+  const isGdriveNeedsReauth = isGdriveConnected && gdriveCfg?.lastSyncStatus === 'needs_reauth';
+  const isGdriveError = isGdriveConnected && gdriveCfg?.lastSyncStatus === 'error';
+
+  const inExtension = isExtensionContext();
+  const redirectUri = inExtension ? getGoogleOAuthRedirectUri() : '';
+  const customClientId = gdriveClientIdDraft.trim();
+  const effectiveGdriveClientId = resolveEffectiveGoogleClientId(customClientId);
+  const hasCustomClientId = Boolean(gdriveCfg?.clientId?.trim());
+
+  async function handleCopyRedirectUri() {
+    if (!redirectUri) return;
+    try {
+      await navigator.clipboard.writeText(redirectUri);
+      setCopiedRedirectUri(true);
+      setTimeout(() => setCopiedRedirectUri(false), 2000);
+    } catch {
+      // Ignore clipboard errors in restricted contexts
+    }
+  }
+
+  async function handlePersistGdriveClientId(rawValue: string) {
+    const trimmed = rawValue.trim();
+    const existing = currentSettings.googleDriveSync?.clientId ?? '';
+    if (trimmed === existing) return;
+    await updateGoogleDriveSyncSettings({ clientId: trimmed || undefined });
+  }
+
+  async function handleConnectGoogleDrive(permPromise: Promise<boolean>) {
+    if (!effectiveGdriveClientId) {
+      setGdriveFeedback({ kind: 'error', text: t('sync.errorMissingClientId') });
+      setGdriveCustomOAuthOpen(true);
+      return;
+    }
+    setGdriveBusy(true);
+    setGdriveFeedback(null);
+    setPendingGdriveForceMode(null);
+    try {
+      const granted = await permPromise;
+      if (!granted) {
+        setGdriveFeedback({ kind: 'error', text: t('sync.errorPermissionDenied') });
+        return;
+      }
+      await updateGoogleDriveSyncSettings({ clientId: customClientId || undefined });
+      const { syncResult } = await connectGoogleDriveAccount(effectiveGdriveClientId);
+      if (syncResult.ok) {
+        setGdriveFeedback({
+          kind: 'ok',
+          text: t('sync.connectedAndSynced', {
+            mangas: syncResult.mangasCount,
+            sources: syncResult.sourcesCount,
+          }),
+        });
+      } else {
+        setGdriveFeedback({
+          kind: 'error',
+          text: syncResult.error ?? t('sync.syncFailed'),
+        });
+      }
+    } catch (err) {
+      if (err instanceof GoogleDriveAuthError && err.code === 'cancelled') {
+        setGdriveFeedback({ kind: 'error', text: t('sync.errorCancelled') });
+      } else if (err instanceof GoogleDriveAuthError && err.code === 'identity_unavailable') {
+        setGdriveFeedback({ kind: 'error', text: t('sync.errorExtensionOnly') });
+      } else {
+        setGdriveFeedback({
+          kind: 'error',
+          text: err instanceof Error ? err.message : t('sync.syncFailed'),
+        });
+      }
+    } finally {
+      setGdriveBusy(false);
+    }
+  }
+
+  async function handleSyncGoogleDrive(
+    mode: 'merge' | 'push' | 'pull',
+    permPromise: Promise<boolean>,
+  ) {
+    setPendingGdriveForceMode(null);
+    setGdriveBusy(true);
+    setGdriveFeedback(null);
+    try {
+      const granted = await permPromise;
+      if (!granted) {
+        setGdriveFeedback({ kind: 'error', text: t('sync.errorPermissionDenied') });
+        return;
+      }
+      const res = await syncWithGoogleDrive({ mode, interactive: false });
+      if (!res.ok) {
+        setGdriveFeedback({
+          kind: 'error',
+          text: res.error ?? t('sync.syncFailed'),
+        });
+        return;
+      }
+      if (mode === 'push') {
+        setGdriveFeedback({
+          kind: 'ok',
+          text: t('sync.pushSuccess', {
+            mangas: res.mangasCount,
+            sources: res.sourcesCount,
+          }),
+        });
+      } else if (mode === 'pull') {
+        setGdriveFeedback({
+          kind: 'ok',
+          text: t('sync.pullSuccess', {
+            mangas: res.mangasCount,
+            sources: res.sourcesCount,
+          }),
+        });
+      } else if (!res.changedLocal && !res.changedRemote) {
+        setGdriveFeedback({
+          kind: 'ok',
+          text: t('sync.syncSuccessUpToDate'),
+        });
+      } else {
+        setGdriveFeedback({
+          kind: 'ok',
+          text: t('sync.syncSuccessMerged', {
+            mangas: res.mangasCount,
+            sources: res.sourcesCount,
+            chapters: res.chaptersCount,
+          }),
+        });
+      }
+    } catch (err) {
+      setGdriveFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : t('sync.syncFailed'),
+      });
+    } finally {
+      setGdriveBusy(false);
+    }
+  }
+
+  async function handleDisconnectGoogleDrive() {
+    setPendingGdriveForceMode(null);
+    setGdriveBusy(true);
+    setGdriveFeedback(null);
+    try {
+      await disconnectGoogleDriveAccount();
+      setGdriveFeedback({ kind: 'ok', text: t('sync.disconnectedOk') });
+    } finally {
+      setGdriveBusy(false);
+    }
+  }
+
+  async function handleToggleGdriveAutoSync(enabled: boolean) {
+    const intervalMinutes =
+      currentSettings.googleDriveSync?.syncIntervalMinutes ?? DEFAULT_GOOGLE_SYNC_INTERVAL_MINUTES;
+    await updateGoogleDriveSyncSettings({ autoSync: enabled });
+    await sendBackgroundMessage({
+      type: 'GDRIVE_SET_ALARM',
+      enabled: Boolean(currentSettings.googleDriveSync?.connected && enabled),
+      intervalMinutes,
+    });
+  }
+
+  async function handleChangeGdriveInterval(intervalMinutes: number) {
+    const autoSync = currentSettings.googleDriveSync?.autoSync ?? true;
+    await updateGoogleDriveSyncSettings({ syncIntervalMinutes: intervalMinutes });
+    await sendBackgroundMessage({
+      type: 'GDRIVE_SET_ALARM',
+      enabled: Boolean(currentSettings.googleDriveSync?.connected && autoSync),
+      intervalMinutes,
+    });
+  }
+
   const activeThemeMode: ThemeMode = currentSettings.themeMode ?? 'midnight';
   const activeAccent: AccentPreset = currentSettings.accentColor ?? 'aurora';
   const activeCustomHex = normalizeHexColor(currentSettings.customAccentHex) ?? '#6366f1';
@@ -345,7 +575,11 @@ export function SettingsPage() {
             <button
               key={opt.value}
               type="button"
-              onClick={() => void setLocale(opt.value as AppLocale)}
+              onClick={() => {
+                void setLocale(opt.value as AppLocale).then(() => {
+                  scheduleDebouncedCloudSync();
+                });
+              }}
               className={`rounded-full px-3.5 py-2 text-xs font-semibold transition-all duration-200 ${
                 locale === opt.value ? 'ky-chip-active' : 'ky-btn-secondary'
               }`}
@@ -694,6 +928,389 @@ export function SettingsPage() {
           )}
         </div>
         <p className="ky-soft text-[11px] leading-relaxed">{t('settings.notificationOsHint')}</p>
+      </section>
+
+      {/* Synchronisation Google Drive */}
+      <section className="ky-surface space-y-4 rounded-2xl border p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="ky-heading flex items-center gap-2 text-sm font-semibold">
+              <Cloud className="ky-muted h-4 w-4 stroke-[1.75]" />
+              {t('sync.title')}
+            </h2>
+            <p className="ky-muted mt-1 text-xs leading-relaxed">{t('sync.subtitle')}</p>
+          </div>
+
+          <span
+            data-gdrive-status-badge="true"
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+              isGdriveSyncing
+                ? 'ky-status-info'
+                : isGdriveNeedsReauth
+                  ? 'ky-status-warning'
+                  : isGdriveError
+                    ? 'ky-status-danger'
+                    : isGdriveConnected
+                      ? 'ky-status-success'
+                      : 'ky-badge border-transparent'
+            }`}
+          >
+            {isGdriveSyncing && <Loader2 className="h-3 w-3 animate-spin" />}
+            {isGdriveSyncing
+              ? t('sync.statusSyncing')
+              : isGdriveNeedsReauth
+                ? t('sync.statusNeedsReauth')
+                : isGdriveError
+                  ? t('sync.statusError')
+                  : isGdriveConnected
+                    ? t('sync.statusConnected')
+                    : t('sync.statusDisconnected')}
+          </span>
+        </div>
+
+        {isGdriveConnected && (
+          <div className="ky-surface-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs">
+            <div className="min-w-0 space-y-0.5">
+              {gdriveCfg?.accountEmail && (
+                <p className="ky-heading truncate font-medium">
+                  <span className="ky-muted font-normal">{t('sync.accountLabel')}: </span>
+                  {gdriveCfg.accountEmail}
+                </p>
+              )}
+              <p className="ky-muted tabular-nums">
+                {t('sync.lastSyncLabel', {
+                  when: gdriveCfg?.lastSyncAt
+                    ? `${formatDate(gdriveCfg.lastSyncAt)} · ${formatTime(gdriveCfg.lastSyncAt)}`
+                    : t('sync.neverSynced'),
+                })}
+                {gdriveCfg?.remoteFileSizeBytes !== undefined
+                  ? ` · ${t('sync.cloudSizeLabel', { size: formatBytes(gdriveCfg.remoteFileSizeBytes) })}`
+                  : ''}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {gdriveFeedback && (
+          <div
+            className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
+              gdriveFeedback.kind === 'ok' ? 'ky-status-success' : 'ky-status-danger'
+            }`}
+          >
+            {gdriveFeedback.text}
+          </div>
+        )}
+
+        {!gdriveFeedback && gdriveCfg?.lastSyncError && (isGdriveNeedsReauth || isGdriveError) && (
+          <div
+            className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
+              isGdriveNeedsReauth ? 'ky-status-warning' : 'ky-status-danger'
+            }`}
+          >
+            {gdriveCfg.lastSyncError}
+          </div>
+        )}
+
+        {!inExtension && (
+          <p className="ky-soft text-[11px] leading-relaxed">{t('sync.extensionOnlyHint')}</p>
+        )}
+
+        {/* Primary actions */}
+        <div className="flex flex-wrap items-center gap-2">
+          {(!isGdriveConnected || isGdriveNeedsReauth) && (
+            <button
+              type="button"
+              data-gdrive-connect="true"
+              disabled={isGdriveSyncing}
+              onClick={() => {
+                if (!effectiveGdriveClientId) {
+                  setGdriveFeedback({ kind: 'error', text: t('sync.errorMissingClientId') });
+                  setGdriveCustomOAuthOpen(true);
+                  return;
+                }
+                const permPromise = requestGoogleApisOriginPermission();
+                void handleConnectGoogleDrive(permPromise);
+              }}
+              className="ky-btn-primary inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-50"
+            >
+              {isGdriveSyncing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Cloud className="h-4 w-4" />
+              )}
+              {isGdriveNeedsReauth ? t('sync.reconnectBtn') : t('sync.connectBtn')}
+            </button>
+          )}
+
+          {isGdriveConnected && (
+            <>
+              <button
+                type="button"
+                data-gdrive-sync-now="true"
+                disabled={isGdriveSyncing}
+                onClick={() => {
+                  const permPromise = requestGoogleApisOriginPermission();
+                  void handleSyncGoogleDrive('merge', permPromise);
+                }}
+                className={`${
+                  isGdriveNeedsReauth ? 'ky-btn-secondary font-medium' : 'ky-btn-primary font-semibold'
+                } inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs disabled:opacity-50`}
+              >
+                {isGdriveSyncing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                {t('sync.syncNowBtn')}
+              </button>
+
+              <button
+                type="button"
+                data-gdrive-disconnect="true"
+                disabled={isGdriveSyncing}
+                onClick={() => void handleDisconnectGoogleDrive()}
+                className="ky-btn-secondary inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium hover:text-[var(--ky-danger-text)] disabled:opacity-50"
+              >
+                <LogOut className="h-4 w-4" />
+                {t('sync.disconnectBtn')}
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Connected-only controls: Auto-sync, frequency, and advanced Push/Pull */}
+        {isGdriveConnected && (
+          <div className="space-y-3 border-t border-[var(--ky-border)] pt-3">
+            <div className="flex items-center justify-between gap-4 text-xs text-[var(--ky-text-secondary)]">
+              <span>{t('sync.autoSyncDesc')}</span>
+              <ToggleSwitch
+                checked={gdriveCfg?.autoSync ?? true}
+                onChange={(checked) => void handleToggleGdriveAutoSync(checked)}
+                ariaLabel={t('sync.autoSyncDesc')}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="ky-muted">{t('sync.frequencyLabel')}</span>
+              <CustomSelect
+                ariaLabel={t('sync.frequencyLabel')}
+                className="w-52"
+                value={String(
+                  gdriveCfg?.syncIntervalMinutes ?? DEFAULT_GOOGLE_SYNC_INTERVAL_MINUTES,
+                )}
+                options={[
+                  { value: '15', label: t('sync.every15m') },
+                  { value: '30', label: t('sync.every30m') },
+                  { value: '60', label: t('sync.every1h') },
+                  { value: '180', label: t('sync.every3h') },
+                ]}
+                onChange={(val) =>
+                  void handleChangeGdriveInterval(Number.parseInt(val, 10))
+                }
+              />
+            </div>
+
+            {/* Collapsible Advanced options */}
+            <div className="rounded-2xl border border-[var(--ky-border)]">
+              <button
+                type="button"
+                onClick={() => setGdriveAdvancedOpen((open) => !open)}
+                aria-expanded={gdriveAdvancedOpen}
+                className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-[var(--ky-text-secondary)] transition-colors hover:text-[var(--ky-text-heading)]"
+              >
+                <span>{t('sync.advancedToggle')}</span>
+                {gdriveAdvancedOpen ? (
+                  <ChevronUp className="h-4 w-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0" />
+                )}
+              </button>
+
+              {gdriveAdvancedOpen && (
+                <div className="space-y-3 border-t border-[var(--ky-border)] p-3.5">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      data-gdrive-push="true"
+                      disabled={isGdriveSyncing}
+                      onClick={() => setPendingGdriveForceMode('push')}
+                      className="ky-btn-secondary inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
+                    >
+                      <CloudUpload className="h-3.5 w-3.5" />
+                      {t('sync.pushBtn')}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-gdrive-pull="true"
+                      disabled={isGdriveSyncing}
+                      onClick={() => setPendingGdriveForceMode('pull')}
+                      className="ky-btn-secondary inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
+                    >
+                      <CloudDownload className="h-3.5 w-3.5" />
+                      {t('sync.pullBtn')}
+                    </button>
+                  </div>
+
+                  {pendingGdriveForceMode && (
+                    <div
+                      data-gdrive-force-confirm={pendingGdriveForceMode}
+                      className="ky-surface-2 space-y-2.5 rounded-2xl border border-[var(--ky-border-strong)] p-3 text-xs"
+                    >
+                      <p className="ky-heading font-semibold">
+                        {pendingGdriveForceMode === 'push'
+                          ? t('sync.confirmPushTitle')
+                          : t('sync.confirmPullTitle')}
+                      </p>
+                      <p className="ky-muted leading-relaxed">
+                        {pendingGdriveForceMode === 'push'
+                          ? t('sync.confirmPushDesc')
+                          : t('sync.confirmPullDesc')}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={isGdriveSyncing}
+                          onClick={() => {
+                            const mode = pendingGdriveForceMode;
+                            const permPromise = requestGoogleApisOriginPermission();
+                            void handleSyncGoogleDrive(mode, permPromise);
+                          }}
+                          className="ky-status-warning rounded-full border px-3.5 py-1.5 font-semibold"
+                        >
+                          {t('sync.confirmActionBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingGdriveForceMode(null)}
+                          className="ky-btn-secondary rounded-full px-3.5 py-1.5 font-medium"
+                        >
+                          {t('common.close')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Quiet collapsible custom/self-hosted OAuth disclosure */}
+        <div className="rounded-2xl border border-[var(--ky-border)]">
+          <button
+            type="button"
+            data-gdrive-custom-oauth-toggle="true"
+            onClick={() => setGdriveCustomOAuthOpen((open) => !open)}
+            aria-expanded={gdriveCustomOAuthOpen}
+            className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-[var(--ky-text-secondary)] transition-colors hover:text-[var(--ky-text-heading)]"
+          >
+            <span>{t('sync.customOAuthToggle')}</span>
+            {gdriveCustomOAuthOpen ? (
+              <ChevronUp className="h-4 w-4 shrink-0" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0" />
+            )}
+          </button>
+
+          {gdriveCustomOAuthOpen && (
+            <div className="space-y-3 border-t border-[var(--ky-border)] p-3.5">
+              {inExtension && redirectUri && (
+                <div className="space-y-1.5 text-xs">
+                  <span className="ky-muted block">{t('sync.redirectUriLabel')}</span>
+                  <div className="ky-surface-2 flex items-center gap-2 rounded-full border py-1.5 pl-3.5 pr-1.5">
+                    <code className="ky-heading min-w-0 flex-1 truncate font-mono text-[11px] select-all">
+                      {redirectUri}
+                    </code>
+                    <button
+                      type="button"
+                      data-gdrive-copy-uri="true"
+                      onClick={() => void handleCopyRedirectUri()}
+                      className="ky-btn-secondary inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium"
+                    >
+                      {copiedRedirectUri ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-[var(--ky-success-text)]" />
+                          {t('sync.copiedUri')}
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          {t('sync.copyUri')}
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5 text-xs">
+                <label htmlFor="gdrive-client-id-input" className="ky-muted block">
+                  {t('sync.clientIdLabel')}
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="gdrive-client-id-input"
+                    type="text"
+                    data-gdrive-client-id="true"
+                    value={gdriveClientIdDraft}
+                    onChange={(e) => setGdriveClientIdDraft(e.target.value)}
+                    onBlur={(e) => void handlePersistGdriveClientId(e.target.value)}
+                    placeholder={t('sync.customClientIdPlaceholder')}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="ky-input h-9 min-w-[220px] flex-1 rounded-full px-3.5 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handlePersistGdriveClientId(gdriveClientIdDraft)}
+                    disabled={customClientId === (gdriveCfg?.clientId ?? '')}
+                    className="ky-btn-secondary h-9 shrink-0 rounded-full px-3.5 text-xs font-medium disabled:opacity-45"
+                  >
+                    {t('sync.saveClientId')}
+                  </button>
+                  {(hasCustomClientId || Boolean(customClientId)) && (
+                    <button
+                      type="button"
+                      data-gdrive-reset-client-id="true"
+                      onClick={() => {
+                        setGdriveClientIdDraft('');
+                        void handlePersistGdriveClientId('');
+                      }}
+                      className="ky-btn-secondary h-9 shrink-0 rounded-full px-3.5 text-xs font-medium"
+                    >
+                      {t('sync.resetClientId')}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[var(--ky-border)]">
+                <button
+                  type="button"
+                  onClick={() => setGdriveGuideOpen((open) => !open)}
+                  aria-expanded={gdriveGuideOpen}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-medium text-[var(--ky-text-secondary)] transition-colors hover:text-[var(--ky-text-heading)]"
+                >
+                  <span>{t('sync.guideToggle')}</span>
+                  {gdriveGuideOpen ? (
+                    <ChevronUp className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+                {gdriveGuideOpen && (
+                  <ol className="ky-muted list-decimal space-y-1.5 border-t border-[var(--ky-border)] px-8 py-3 text-xs leading-relaxed">
+                    <li>{t('sync.guideStep1')}</li>
+                    <li>{t('sync.guideStep2')}</li>
+                    <li>{t('sync.guideStep3')}</li>
+                    <li>{t('sync.guideStep4')}</li>
+                  </ol>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Sauvegarde & Cache local */}
