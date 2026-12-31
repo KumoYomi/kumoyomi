@@ -1,186 +1,151 @@
 # KumoYomi
 
-**100% local, privacy-first manga aggregator and reader for desktop browsers (Firefox, Chrome, Brave, Edge).**
+**100% local, privacy-first manga & webtoon aggregator and reader for desktop browsers (Firefox, Chrome, Brave, Edge).**
 
-KumoYomi runs entirely inside your browser as a full-tab MV3 extension (`app.html`). It acts as a **neutral reader shell** with zero hardcoded websites, zero accounts, zero tracking servers, and zero cloud sync:
+- **Official Portal:** [https://kumoyomi.github.io/](https://kumoyomi.github.io/)
+- **Latest Releases:** [GitHub Releases (`v0.6.0`)](https://github.com/KumoYomi/kumoyomi/releases)
+- **Firefox Add-ons (AMO):** [addons.mozilla.org/firefox/addon/kumoyomi](https://addons.mozilla.org/firefox/addon/kumoyomi/) *(pending review)*
+- **Community Sources:** [`KumoYomi-Sources/extensions-source`](https://github.com/KumoYomi-Sources/extensions-source) *(+ direct Keiyoushi importer inside the app)*
 
-- Your **library, reading history, and offline chapters** are stored locally in IndexedDB (Dexie).
-- Reading sources are loaded externally via JSON configurations from third-party source repositories such as [`KumoYomi-Sources/extensions-source`](https://github.com/KumoYomi-Sources/extensions-source).
+KumoYomi runs entirely inside your browser as a full-tab MV3 extension (`app.html`). It ships as a **neutral reader shell** with zero hardcoded websites, zero accounts, zero tracking servers, and zero telemetry:
+
+- Your **library, history, offline chapters, and persistent page cache** live locally in IndexedDB (Dexie).
+- **Optional 1-click Google Drive Sync** syncs your library, progress, sources, and portable settings directly with your own hidden Google Drive `appDataFolder` — zero KumoYomi servers, no manual Google Cloud setup required.
 - Built-in **4-language UI**: English (`en`), Français (`fr`), Español (`es`), and 中文 (`zh`), auto-detected from your browser locale and switchable at any time.
 
 ---
 
-## Table of Contents
+## Core Features (`v0.6.0`)
 
-- [Core Features](#core-features)
-- [Getting Started (Visual Guide)](#getting-started-visual-guide)
-- [Installation](#installation)
-- [Adding & Creating Sources (Human or AI)](#adding--creating-sources-human-or-ai)
-- [Project Architecture & Hierarchy](#project-architecture--hierarchy)
-- [Development & Build](#development--build)
-- [Contributing & Roadmap](#contributing--roadmap)
-
----
-
-## Core Features
-
-- **Neutral JSON Parser Engine (`src/core/parser/`)**: Parses HTML (`DOMParser`), REST JSON APIs, `json-html` endpoints, and inline `<script>` JSON hydration payloads (`__NEXT_DATA__`, `ts_reader.run`) without eval or remote executable code. Supports reusable inheritance templates (`origines`, `madara`, `mangathemesia`).
-- **Interactive Source Inspector**: Test Catalogue (`Popular`/`Latest`/`Search`), Manga Details, Chapters, and Chapter Pages (with live anti-hotlink Preview & latency readout) right inside **Sources & Repos**.
-- **Library, Custom Categories & Local Stats**: Track reading statuses (`Reading`, `Plan to read`, `Completed`, `On hold`, `Dropped`), organize with custom user-defined categories, filter by source/category/unread counts, view local reading statistics in **Updates & History**, batch-mark chapters read/unread, and merge series across sources.
-- **Full-Screen Reader**:
-  - **Webtoon** (vertical continuous scroll with configurable width and gap), **Single Page**, and **Double Page** (open-book spread) modes.
-  - **Left-to-Right** and **Right-to-Left (Manga)** reading directions.
-  - Fit presets (`Fit screen`, `Full width`, `Original size`), configurable ahead-of-time page preloading (`0–15` pages), skeleton loading animations, and an in-reader **Keyboard Shortcuts Help modal (`?`)** (`←` / `→`, `Space`, `F`, `M`, `[` / `]`, `?`, `Esc`).
-- **100% Offline Chapter Storage & Auto-Cleanup**: Download single or unread chapters into IndexedDB for offline reading, with optional automatic removal once chapters are marked read.
-- **Background Checks & Desktop Notifications**: Scheduled update checks paced per domain with toolbar badge updates and optional local desktop notifications (`browser.notifications`).
-- **Anti-Hotlink & Cloudflare Session Assist**: Injects compliant per-domain `Referer`/`Origin` headers via MV3 `declarativeNetRequest`, keeps a single deduplicated pinned session tab alive for cleared domains (and automatically wakes sleeping tabs), and notifies UI banners immediately once unlocked.
-- **Portable Local Backups & Zero Telemetry**: Export/restore full library, sources, and history as `.json`, backed by our zero-collection policy in [PRIVACY.md](PRIVACY.md).
+- **Modular JSON Parser & 9 Built-In Templates (`src/core/parser/`)**: Parses HTML (`DOMParser`), REST JSON APIs, `json-html` endpoints, and inline `<script>` JSON hydration (`__NEXT_DATA__`, `ts_reader.run`) with zero remote executable code. Ships with 9 built-in reusable templates (`madara`, `mangathemesia`, `origines`, `pizzareader`, `fuzzydoodle`, `mmrcms`, `scanreader`, `iken`, `blossomscans`).
+- **Direct Keiyoushi / Mihon Catalog Importer**: Paste `https://github.com/keiyoushi/extensions-source` inside **Sources & Repos** to browse and install compatible sources across 26+ languages in **list or icon grid** view.
+- **Interactive 3-Stage Source Inspector**: Test Catalogue (`Popular`/`Latest`/`Search`), Manga Details & Chapters, and Chapter Pages (with latency readout and live anti-hotlink Page 1 preview).
+- **Explore Display Controls & Accurate Multi-Source Search**: Switch between grid/list views, resize cards, toggle progressive on-scroll chapter counts/dates/descriptions (`IntersectionObserver`), and view separate cards per source when searching.
+- **Full-Screen Ergonomic Reader**:
+  - **Continuous Multi-Chapter Webtoon** scroll, **Single Page**, and **Double Page** spreads (`LTR` & `RTL`), with per-manga reading mode memory.
+  - **Wheel / `Ctrl+Wheel` zoom & drag-to-pan**, quick top-bar mode & zoom buttons, configurable page preloading (`0–50` pages), edge click zones to turn pages, and keyboard shortcuts help modal (`?`).
+- **5 GB Persistent LRU Page Cache & Offline Chapters**: Cache read pages locally (configurable budget up to 5 GB and TTL, default 5 days) so images stay readable even if a site later triggers Cloudflare, plus batch offline chapter downloads with auto-delete on read.
+- **1-Click Google Drive Cloud Sync (`src/core/sync/`)**: Cross-browser (`Chrome` & `Firefox`) conflict-safe 2-way merge with 90-day deletion tombstones, background auto-sync (`15` / `30` / `60` / `180` min), sidebar status dot, and an optional collapsed override for custom/self-hosted Google OAuth Client IDs.
+- **4 Surface Themes + Custom Accent Palette**: `Midnight`, `Obsidian`, `Twilight`, and warm `Paper` light mode paired with 6 presets or any custom HEX color picker.
+- **Updates, Notifications & Backups**: Per-domain paced background checks, status filters, desktop notifications + in-app toast banner (even if OS notifications are muted), per-entry history deletion, and `.json` backup export/import with merge/replace preview.
+- **Anti-Hotlink & Cloudflare Session Assist**: MV3 `declarativeNetRequest` `Referer`/`Origin` rules, deduplicated pinned session tab proxy, and live unlock notifications.
 
 ---
 
 ## Getting Started (Visual Guide)
 
-### 1. Load an External Source Repository
-KumoYomi starts completely empty. Open **Sources & Repos** from the sidebar and add a repository URL (for instance, `https://github.com/KumoYomi-Sources/extensions-source`) or import a standalone `.json` config.
+### 1. Load External Source Repositories
+KumoYomi starts empty. Open **Sources & Repos** and add [`https://github.com/KumoYomi-Sources/extensions-source`](https://github.com/KumoYomi-Sources/extensions-source) (or `https://github.com/keiyoushi/extensions-source`). Switch freely between list and icon grid views.
 
 ![Sources and Repositories](docs/screenshots/01-sources.png)
 
-### 2. Browse Catalogues & Multi-Source Search
-Switch to **Explore** to browse `Popular` / `Latest` catalogues per source or run a unified keyword search across every enabled source in parallel (`Ctrl + K` works from anywhere).
+### 2. Explore Catalogues & Multi-Source Search
+Browse `Popular` / `Latest` catalogues, toggle progressive chapter counts and dates, or search across every active source in parallel (`Ctrl + K` from anywhere).
 
 ![Explore and Search](docs/screenshots/02-explore.png)
 
 ### 3. Manage Series Details & Offline Downloads
-Open any title to view metadata, genres, publication status, alternative sources (**Find other sources**), and chapter lists. Click **Add to library** and download individual or unread chapters for offline reading.
+View sharp cover art, synopsis, genres, switch active sources cleanly (**Find other sources**), assign categories, and download unread chapters for offline reading.
 
 ![Manga Details and Offline Chapters](docs/screenshots/03-manga-detail.png)
 
-### 4. Customize the Full-Screen Reader
-Launch any chapter to read in **Webtoon**, **Single Page**, or **Double Page** mode. Expand **Reader options** in the top bar to adjust reading direction, page width, vertical spacing, or page preload buffer.
+### 4. Read in Continuous Webtoon or Paged Modes
+Read full-screen with the quick top bar (`Webtoon` / `Page` / `Double` toggle, chapter picker, `- 100% +` zoom, fullscreen) and bottom progress scrubber.
 
 ![Full-Screen Manga Reader](docs/screenshots/04-reader.png)
 
-### 5. Track Your Library & Check Updates
-Filter your library by status (`All`, `Reading`, `Plan to read`, `Completed`, `On hold`), check for new chapters across all followed series on demand or in the background, and jump right back in.
+### 5. Track Your Library & Updates
+Filter by status or custom categories, view unread counts, switch between dark **Midnight** and warm **Paper** themes, and receive update checks automatically.
 
 ![My Library](docs/screenshots/05-library.png)
 
-### 6. Configure Languages, Verification & Backups
-Visit **Settings** to switch between **English**, **Français**, **Español**, and **中文 (简体)**, set global reader defaults, manage Cloudflare popup verification, and export/import local IndexedDB backups.
+### 6. Sync Across Devices in 1 Click & Manage Cache
+Visit **Settings** to connect **Google Drive Sync** in 1 click (private `appDataFolder`, zero KumoYomi servers), tune the 5 GB LRU page cache, customize accent colors, and export/import `.json` backups.
 
-![Settings and Multi-Language Selector](docs/screenshots/06-settings.png)
+![Settings and Google Drive Sync](docs/screenshots/06-settings.png)
 
 ---
 
 ## Installation
 
-Pre-built extension archives are published on the [**GitHub Releases**](../../releases) page via [`release.yml`](.github/workflows/release.yml).
+Pre-built extension archives are published on [**GitHub Releases**](https://github.com/KumoYomi/kumoyomi/releases).
 
-### Firefox (Recommended Focus)
+### Firefox
+- **Firefox Add-ons (AMO)**: [addons.mozilla.org/firefox/addon/kumoyomi](https://addons.mozilla.org/firefox/addon/kumoyomi/) *(submission pending Mozilla review)*.
+- **Manual ZIP (testing)**: Download `kumoyomi-<version>-firefox.zip`, extract it, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select `manifest.json`.
 
-1. **Temporary install (testing / development)**:
-   - Build locally (`pnpm build:firefox`) or download & extract the Firefox release archive.
-   - Open `about:debugging#/runtime/this-firefox`.
-   - Click **Load Temporary Add-on…** and select `.output/firefox-mv3/manifest.json` (or the downloaded `.zip`).
-   - *Note: Firefox Release removes temporary add-ons on browser restart; use Firefox Developer Edition/Nightly (`xpinstall.signatures.required = false`) or signed AMO `.xpi` packages for persistent installs.*
-2. **Signed distribution via Firefox Add-ons (AMO)**:
-   - Use `pnpm build:firefox:amo` (`KUMOYOMI_AMO_LISTED=1`) or `kumoyomi-<version>-firefox-amo-listed.zip` from GitHub Releases for strict `optional_host_permissions` compliance, alongside [PRIVACY.md](PRIVACY.md) and [CONTRIBUTING.md](CONTRIBUTING.md). See [docs/ROADMAP.md](docs/ROADMAP.md#1-firefox-amo-store-readiness).
-
-### Chrome / Brave / Edge
-
-1. Download and unzip `kumoyomi-<version>-chrome.zip` (or build locally with `pnpm build` -> `.output/chrome-mv3`).
+### Chrome / Brave / Edge (Free Manual Install)
+1. Download and unzip `kumoyomi-<version>-chrome.zip` (or build locally with `pnpm build` → `.output/chrome-mv3`).
 2. Open `chrome://extensions` and enable **Developer mode**.
 3. Click **Load unpacked** and select the extracted folder.
+*(Chrome builds include a pinned public `key` so every manual install shares the permanent extension ID `hehcmgnpoefpaiehobefajncgbaajoan` required for 1-click Google Drive Sync.)*
 
 ---
 
-## Adding & Creating Sources (Human or AI)
+## Adding & Creating Independent Sources
 
-KumoYomi never hardcodes reading websites. All site definitions live in external JSON files — see the official community repository [`KumoYomi-Sources/extensions-source`](https://github.com/KumoYomi-Sources/extensions-source) or create your own repository.
+KumoYomi keeps sources modular inside [`KumoYomi-Sources/extensions-source`](https://github.com/KumoYomi-Sources/extensions-source): **1 file = 1 independent source** (`sources/<lang>/<id>.json`). Contributors never edit a monolithic index file — GitHub Actions validates PRs and regenerates `index.json`, `bundle.json`, and `README.md` automatically.
 
-Read the complete specification in [**docs/ADDING_SOURCES.md**](docs/ADDING_SOURCES.md).
-
-### Quick Feasibility Matrix
-
-| Site Type | Difficulty | Notes |
-| --- | --- | --- |
-| Standard themes (`origines`, `madara`, `mangathemesia`) | **Easy** | Extend `_templates/<theme>.json` — often 10–30 lines of JSON. |
-| Clean SSR HTML or open REST/JSON APIs | **Easy / Medium** | Use CSS `FieldExtractor` selectors, `responseType: "json"`/`"json-html"`, or `numberedPages`. |
-| `<script>` JSON hydration (`__NEXT_DATA__`, `ts_reader.run`) | **Easy / Medium** | Use `responseType: "json"` with `request.scriptJson` (`selector` / `regex`). |
-| Sites behind Cloudflare / Hotlink protection | **Supported** | Works with `headers`, `warmupUrl`, MV3 DNR `Referer` injection, and user-cleared Cloudflare popup/tab proxy. |
-| Canvas image descrambling, AES/HMAC per-request payload signing, or multi-step login tokens | **Hard / Unsupported** | Requires core parser extensions tracked in [docs/ROADMAP.md](docs/ROADMAP.md). |
-
-### Use an AI Coding Assistant to Add a Source
-
-You can ask an AI agent (with access to `curl`, DevTools, or a browser) to analyze a target manga site and generate a working KumoYomi JSON config + PR for [`KumoYomi-Sources/extensions-source`](https://github.com/KumoYomi-Sources/extensions-source). A ready-to-copy prompt and full schema checklist are included in [**docs/ADDING_SOURCES.md#ai-assisted-source-authoring**](docs/ADDING_SOURCES.md#ai-assisted-source-authoring).
+- **Complete schema & AI-assisted authoring prompt**: [docs/ADDING_SOURCES.md](docs/ADDING_SOURCES.md)
+- **Quick scaffold CLI** (inside `extensions-source`):
+  ```bash
+  node scripts/new-source.mjs --name "Atelier Scans" --url "https://atelier-scans.example" --lang fr --template madara
+  ```
+- **9 built-in reusable templates**: `madara`, `mangathemesia`, `origines`, `pizzareader`, `fuzzydoodle`, `mmrcms`, `scanreader`, `iken`, `blossomscans`.
 
 ---
 
-## Project Architecture & Hierarchy
+## Project Architecture
 
 ```text
-KumoYomi/
+kumoyomi/
 ├── entrypoints/
 │   ├── app/                  # Full-tab React entry point (index.html, main.tsx, style.css)
-│   └── background.ts         # MV3 service worker (action tab, update alarm, DNR & tab proxy routing)
+│   ├── background.ts         # MV3 service worker (update alarm, Google Drive sync alarm, DNR, notifications)
+│   └── launcher.content.ts   # Bridge for https://kumoyomi.github.io/* portal launch & ?add-repo= links
 ├── public/icon/              # Extension icons (16, 32, 48, 128 px)
 ├── src/
-│   ├── app/                  # App router (hash routes) & persistent sidebar layout (AppShell.tsx)
-│   ├── features/             # Domain pages:
-│   │   ├── library/          # Followed series, reading status tabs, local search & sorting
-│   │   ├── updates/          # Recent chapter feed across followed manga
-│   │   ├── explore/          # Parallel multi-source search & source catalogue browsing
-│   │   ├── manga-detail/     # Metadata, source switcher/migrator & chapter offline management
-│   │   ├── reader/           # Webtoon / Single / Double reader, preloader & keyboard shortcuts
-│   │   ├── sources/          # Repo sync, JSON import/paste & connection tester
-│   │   └── settings/         # Language selector, reader defaults, CF popup & JSON backup
-│   ├── components/           # Shared UI (AntiHotlinkImage, CloudflareBanner, UpdateCheckStatusBanner)
-│   └── core/                 # Browser-agnostic business & storage engine:
-│       ├── db/               # Dexie IndexedDB schema, reactive repository & JSON backup/restore
-│       ├── extension/        # MV3 bridges: DNR Referer rules, tab proxy, Cloudflare popup verification
-│       ├── i18n/             # Strongly-typed 4-language dictionaries (en, fr, es, zh)
-│       ├── image-loader/     # Priority fetch queue, hotlink bypass & IndexedDB cover/page blob cache
-│       ├── offline/          # Batch chapter downloader & storage cleaner
-│       ├── parser/           # Universal JSON/HTML parser, validator, date/chapter parsers & repo sync
-│       ├── types/            # Shared TypeScript contracts (SourceConfig, MangaEntity, AppSettings)
-│       └── updater/          # Background & manual favorite chapter update checker
+│   ├── app/                  # Hash router & persistent sidebar layout (AppShell.tsx)
+│   ├── features/             # library, updates, explore, manga-detail, reader, sources, settings
+│   ├── components/           # Shared UI (AntiHotlinkImage, CloudflareBanner, CustomSelect, ToggleSwitch)
+│   └── core/
+│       ├── db/               # Dexie IndexedDB schema, reactive repository & backup merge/replace
+│       ├── extension/        # MV3 bridges: DNR Referer rules, tab proxy, Cloudflare popup & identity
+│       ├── i18n/             # 4-language dictionaries (en, fr, es, zh)
+│       ├── image-loader/     # Priority queue, anti-hotlink fetch & 5 GB LRU page/cover cache
+│       ├── offline/          # Batch chapter downloader & auto-cleanup
+│       ├── parser/           # Universal JSON/HTML parser, 9 templates, Keiyoushi importer & repo sync
+│       ├── sync/             # 1-click Google Drive Sync (OAuth2, appDataFolder client, 2-way merge + tombstones)
+│       ├── theme/            # 4 surface themes, 6 accent presets & custom HEX generator
+│       ├── types/            # Shared TypeScript contracts
+│       └── updater/          # Domain-paced background update checker
 ├── tools/
 │   ├── generate-icons.mjs    # PNG icon generator
-│   ├── mock-manga-servers.mjs# Local copyright-free Origines & Madara mock servers for testing/screenshots
-│   └── mihon-converter/      # Helper CLI converting simple Mihon theme extensions to JSON templates
-├── tests/                    # Vitest suite & JSON/template fixtures
-└── docs/                     # Source authoring guide, roadmap & UI screenshots
+│   ├── mock-manga-servers.mjs# Local test mock servers
+│   └── mihon-converter/      # 9-theme Mihon/Keiyoushi converter CLI (single or --out-dir batch)
+├── tests/                    # Vitest suite (parser, pre-release fixes, Google Drive Sync)
+└── docs/                     # Source guide, roadmap & high-DPI v0.6.0 screenshots
 ```
 
 ---
 
 ## Development & Build
 
-**Prerequisites:** Node.js `>= 22`, `pnpm` (`>= 10` / `pnpm@11.15.1` via Corepack).
+**Prerequisites:** Node.js `>= 22`, `pnpm` (`pnpm@11.15.1` via Corepack).
 
 ```bash
-# Install dependencies
-pnpm install
-
-# Type-check and run unit tests (Vitest + jsdom + fake-indexeddb)
-pnpm typecheck
-pnpm test
-
-# Run live UI preview against mock servers (no browser extension install needed for layout tests)
-node tools/mock-manga-servers.mjs --no-hotlink
-pnpm preview:web
-
-# Build browser bundles
-pnpm build:firefox     # -> .output/firefox-mv3
-pnpm build:firefox:amo # -> .output/firefox-mv3 (optional_host_permissions for AMO Listed)
-pnpm build             # -> .output/chrome-mv3
-pnpm zip               # -> .output/*.zip (Chrome & Firefox)
+corepack pnpm install
+corepack pnpm typecheck        # TypeScript check
+corepack pnpm test             # Vitest unit tests (63 tests)
+corepack pnpm build            # Chrome MV3 -> .output/chrome-mv3 (fixed public key)
+corepack pnpm build:firefox:amo # Firefox AMO MV3 -> .output/firefox-mv3 (optional_host_permissions)
+corepack pnpm zip:firefox:amo  # Firefox AMO upload + source ZIPs
 ```
 
 ---
 
-## Contributing & Roadmap
+## License & Privacy
 
-- **Extension bugs, UI, i18n, and core engine PRs**: Read [CONTRIBUTING.md](CONTRIBUTING.md).
-- **Adding or fixing manga website JSON configs**: Submit a Pull Request to [`KumoYomi-Sources/extensions-source`](https://github.com/KumoYomi-Sources/extensions-source) following [docs/ADDING_SOURCES.md](docs/ADDING_SOURCES.md).
-- **Planned features & store readiness status**: Check [docs/ROADMAP.md](docs/ROADMAP.md).
+- Licensed under the [MIT License](LICENSE).
+- Zero telemetry, zero KumoYomi servers — see [PRIVACY.md](PRIVACY.md) for local storage and optional Google Drive `appDataFolder` details.
+- Roadmap & store status: [docs/ROADMAP.md](docs/ROADMAP.md).

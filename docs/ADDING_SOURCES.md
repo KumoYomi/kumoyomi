@@ -2,76 +2,93 @@
 
 KumoYomi parses websites using **declarative JSON configs** interpreted by [`ParserEngine`](../src/core/parser/engine.ts) and validated by [`validator.ts`](../src/core/parser/validator.ts).
 
-To publish sources for everyone, submit Pull Requests to the separate community repository:
+To share sources with everyone, submit Pull Requests to the separate modular community repository:
 [**`KumoYomi-Sources/extensions-source`**](https://github.com/KumoYomi-Sources/extensions-source).
+
+> **1 file = 1 independent source.** Contributors only add `sources/<lang>/<id>.json` — never edit `index.json`, `bundle.json`, or `README.md` manually. GitHub Actions validates and regenerates them automatically on merge.
 
 ---
 
-## 1. Repository Manifest & Source Layout
+## 1. Modular Repository Layout
 
-A source repository serves an `index.json` file matching `RepositoryManifest` ([`src/core/types/source.ts`](../src/core/types/source.ts)):
-
-```json
-{
-  "name": "My Source Repository",
-  "version": "1.0.0",
-  "description": "Community JSON sources for KumoYomi",
-  "templates": [
-    "_templates/origines.json",
-    "_templates/madara.json",
-    "_templates/mangathemesia.json"
-  ],
-  "sources": [
-    "sources/example-source.json"
-  ]
-}
+```text
+extensions-source/
+├── _templates/              # 9 reusable theme templates (also built into KumoYomi)
+├── _examples/               # Starter JSON examples (template, HTML, REST API, scriptJson)
+├── sources/
+│   └── <lang>/              # ISO language directory (fr, en, es, zh, ...)
+│       └── <id>.json        # One independent source file per website
+├── scripts/
+│   ├── new-source.mjs       # Generator CLI for a single source file
+│   ├── convert-mihon.mjs    # 9-theme Mihon/Keiyoushi converter (single or --out-dir batch)
+│   └── validate-and-build.mjs
+├── index.json               # Auto-generated manifest
+└── bundle.json              # Auto-generated self-contained bundle
 ```
 
-When KumoYomi receives a GitHub repository URL (`https://github.com/owner/repo`), `repositoryService.ts` automatically resolves it to `raw.githubusercontent.com/<owner>/<repo>/main/index.json` (falling back to `master` if needed) and fetches each referenced relative `_templates/*.json` and `sources/*.json` path.
+When KumoYomi receives a GitHub repository URL (`https://github.com/owner/repo`), `repositoryService.ts` resolves it to `raw.githubusercontent.com/<owner>/<repo>/main/index.json` (with `master` fallback) and loads every referenced template and source file.
+
+Users can also paste **`https://github.com/keiyoushi/extensions-source`** directly in **Sources & Repos** to browse and install compatible theme-based extensions across 26+ languages without creating JSON files first.
 
 ---
 
 ## 2. Which Sites Are Easy vs. Hard to Add?
 
-Before writing a source, inspect the target site's Network panel and HTML response (`curl` or DevTools) to classify it:
+### Easy (~8 lines) — Extend One of the 9 Built-In Templates
+KumoYomi bundles and mirrors all 9 templates inside `_templates/`:
+`madara`, `mangathemesia`, `origines`, `pizzareader`, `fuzzydoodle`, `mmrcms`, `scanreader`, `iken`, `blossomscans`.
 
-### Easy — Standard Templates (`extends`)
-WordPress and standard scan themes often need **only a small JSON file** extending one of `_templates/{origines,madara,mangathemesia}.json`:
 ```json
 {
-  "id": "example-fr",
-  "name": "Example Scans",
+  "id": "atelier-scans-fr",
+  "name": "Atelier Scans",
   "lang": "fr",
-  "baseUrl": "https://example.invalid",
   "extends": "madara",
-  "popular": {
-    "request": { "url": "{{baseUrl}}/manga/page/{{page}}/?m_orderby=views" }
+  "baseUrl": "https://atelier-scans.example",
+  "iconUrl": "https://atelier-scans.example/favicon.ico",
+  "vars": {
+    "mangaSubString": "manga"
   }
 }
 ```
 
+Use the CLI inside `extensions-source`:
+```bash
+node scripts/new-source.mjs --name "Atelier Scans" --url "https://atelier-scans.example" --lang fr --template madara
+```
+
 ### Easy / Medium — Custom SSR HTML, JSON APIs, or `<script>` Hydration
-Supported directly by the built-in engine without writing TypeScript:
-- Server-rendered HTML pages (`responseType: "html"` or omitted) with CSS selectors, regexes, and `replace` rules.
+Supported natively without TypeScript:
+- Server-rendered HTML (`responseType: "html"` or omitted) with CSS selectors, regexes, `labelMatch`, `joinAll`, and `replace`.
 - REST JSON APIs (`responseType: "json"`) and AJAX HTML-inside-JSON (`responseType: "json-html"` with `jsonHtmlPath`).
-- **Embedded `<script>` JSON hydration** (`window.__NEXT_DATA__`, `__NUXT__`, `ts_reader.run(...)`) using `responseType: "json"` + `request.scriptJson` (`selector` and/or `regex`).
-- `GET` or `POST` requests with `queryParams`, `formBody`, `jsonBody`, and custom `headers`.
-- Sequential / numbered CDN pages via `numberedPages` (supports padding, extension, URL suffix stripping, and dynamic token stripping via `stripTokensFromScript`).
-- Sites needing an initial session cookie via `warmupUrl`, hotlink `Referer`/`Origin` headers (handled via DNR), or Cloudflare human verification (handled automatically via KumoYomi's popup + tab proxy).
+- **Client-side filtering / sorting / pagination** when an API returns the full catalog (`clientFilterFields`, `clientSort`, `clientPaginate`, `excludeIf`, `pageSize`) plus chapter sorting (`sortByNumber: "desc" | "asc"`).
+- **Embedded `<script>` JSON hydration** (`__NEXT_DATA__`, `__NUXT__`, `ts_reader.run(...)`) using `responseType: "json"` + `request.scriptJson` (`selector` and/or `regex`).
+- Sequential / numbered CDN pages via `numberedPages` (`countJsonPath`, `baseUrlJsonPath`, `padStart`, `extension`, `stripSuffixes`, `stripTokensFromScript`).
+- Session cookies via `warmupUrl`, anti-hotlink `Referer`/`Origin` headers (via DNR), and Cloudflare human verification (popup + deduplicated pinned tab proxy).
 
 ### Hard / Currently Unsupported (Requires Core Engine Changes)
-These patterns **cannot** be expressed in pure source JSON today:
-1. **Dynamic client-side encryption / AES-encrypted API payloads** or per-request HMAC/timestamp signatures calculated in obfuscated JS.
-2. **HTML canvas tile descrambling / image shuffling** (e.g., DRM slices reassembled onto `<canvas>`).
+1. **Dynamic client-side payload encryption / AES-encrypted API responses** or per-request HMAC signatures calculated in obfuscated JS.
+2. **HTML `<canvas>` tile descrambling / image shuffling**.
 3. **Multi-step dynamic CSRF token logins / GraphQL persisted queries requiring runtime token scraping before each request**.
 
-*(See [ROADMAP.md](ROADMAP.md) for upcoming long-term items.)*
+*(Tracked in [ROADMAP.md](ROADMAP.md).)*
 
 ---
 
 ## 3. Source Schema Reference
 
-Exact fields enforced by [`src/core/types/source.ts`](../src/core/types/source.ts) and [`interpolateTemplate`](../src/core/parser/httpClient.ts):
+Enforced by [`src/core/types/source.ts`](../src/core/types/source.ts) and [`interpolateTemplate`](../src/core/parser/httpClient.ts):
+
+### Top-Level Fields
+- `id` (required): lowercase alphanumeric + hyphens, matching filename `<id>.json`
+- `name` (required): display name
+- `lang` (required): ISO code (`"fr"`, `"en"`, `"es"`, `"zh"`, ...), matching `sources/<lang>/` folder
+- `baseUrl` (required): `http://` or `https://` origin without trailing `/`
+- `iconUrl` (optional): valid `http://` or `https://` favicon/logo URL (displayed in Sources & Repos grid and Explore pills)
+- `nsfw` (optional): `true` for 18+ sources
+- `extends` (optional): ID of one of the 9 templates in `_templates/`
+- `vars` (optional): key-value template overrides (`mangaPath`, `mangaSubString`, `mangaUrlDirectory`, `itemPath`, `chapterPath`, etc.)
+- `warmupUrl` (optional): initial GET URL to acquire session cookies before requests
 
 ### Template Variables (`{{...}}`)
 | Variable | Meaning |
@@ -85,101 +102,61 @@ Exact fields enforced by [`src/core/types/source.ts`](../src/core/types/source.t
 
 ### `RequestConfig`
 - `method`: `"GET"` (default) or `"POST"`
-- `url`: Endpoint URL (supports template variables)
-- `headers`: Key-value headers (templated)
-- `queryParams`: Appended query parameters (`?k=v`, templated)
-- `formBody`: `application/x-www-form-urlencoded` body (auto-encoded)
-- `jsonBody`: `application/json` body (recursively templated)
-- `responseType`: `"html"` (default), `"json"`, or `"json-html"`
-- `jsonHtmlPath`: Dot path to HTML fragment when `responseType === "json-html"` (e.g., `"data.html"`)
-- `scriptJson`: Extract JSON embedded inside HTML `<script>` tags (`selector` and/or `regex`, used with `responseType: "json"`):
-  - Next.js `__NEXT_DATA__` example:
-    ```json
-    "request": {
-      "method": "GET",
-      "url": "{{mangaUrl}}",
-      "responseType": "json",
-      "scriptJson": { "selector": "script#__NEXT_DATA__" }
-    }
-    ```
-  - Inline script function payload (`ts_reader.run(...)`) example:
-    ```json
-    "request": {
-      "method": "GET",
-      "url": "{{chapterUrl}}",
-      "responseType": "json",
-      "scriptJson": { "regex": "ts_reader\\.run\\((\\{[\\s\\S]*?\\})\\)\\s*;?" }
-    }
-    ```
+- `url`, `headers`, `queryParams`, `formBody`, `jsonBody`
+- `responseType`: `"html"` (default), `"json"`, or `"json-html"` (`jsonHtmlPath`)
+- `scriptJson`: `{ "selector": "script#__NEXT_DATA__" }` and/or `{ "regex": "ts_reader\\.run\\((\\{[\\s\\S]*?\\})\\)\\s*;?" }`
 
 ### `FieldExtractor`
-Used for both HTML DOM extraction and JSON extraction:
-- HTML mode:
-  - `selector`: CSS selector (or ordered fallback array of selectors)
-  - `attr`: Attribute or fallback attribute array (`"text"`, `"ownText"`, `"html"`, `"href"`, `"data-src"`, `"data-lazy-src"`, `"src"`, etc.)
-  - `labelMatch`: Matches label text (e.g. `["Author", "Auteur"]`) and reads `nextElementSibling`
-  - `joinAll`: Concatenates all matched elements with separator (e.g. `", "` for genres/synopses)
-- JSON mode:
-  - `jsonPath`: Dot path (or fallback array of dot paths) relative to current object
-  - `jsonTemplate`: String template combining JSON keys inside current object (e.g. `"Chapter {{num}} - {{title}}"`)
-- Post-processing (both modes):
-  - `regex`: Captures group 1 if present, else full match
-  - `replace`: Array of `{ "pattern": "...", "replacement": "...", "flags": "g" }`
-  - `prefix` / `suffix`: Prepended/appended if non-empty (supports `{{baseUrl}}`)
-  - `decodeHtmlEntities`: Decodes HTML entities (`&amp;`, `&#039;`, etc.)
-  - `absoluteUrl`: Resolves relative URL against `baseUrl` / current document URL
-  - `trim`: Enabled (`true`) by default
+- HTML: `selector` (string or fallback array), `attr` (`"text"`, `"ownText"`, `"html"`, `"href"`, `["data-src", "src"]`, ...), `labelMatch`, `joinAll`
+- JSON: `jsonPath` (dot path or fallback array), `jsonTemplate` (`"Chapter {{num}} - {{title}}"`)
+- Post-processing: `regex`, `replace`, `prefix`, `suffix`, `decodeHtmlEntities`, `absoluteUrl`, `trim`
 
-### Endpoints Required per Source
-1. **Catalogues (`popular`, `latest`, `search`)**: At least one recommended. Requires `request`, `itemSelector` (HTML) or `itemsPath` (JSON), and `fields` (`title`, `url`, optional `cover`, `latestChapter`). Pagination supports `hasNextPageSelector`, `hasNextPageJsonPath`, or `hasNextPageCalc` (`totalPath`, `limitPath`/`pageSize`, `pagePath`).
-2. **Series Details (`mangaDetails`)**: Requires `request` and `fields` (`title` required; optional `cover`, `author`, `artist`, `description`, `status`, `genres`, `altTitles`), plus optional `statusMap`.
-3. **Chapter List (`chapters`)**: Either fetches its own `request` or sets `"fallbackInline": true` to reuse `mangaDetails` HTML when the chapter AJAX/request endpoint fails or returns empty. `fields`: `title` & `url` required; optional `date`, `chapterNumber`. Set `"reverseOrder": true` if source lists oldest chapters first.
-4. **Chapter Pages (`pages`)**: Requires `request` + either:
-   - HTML selectors (`itemSelector` + `imageUrl`), OR
-   - JSON array (`itemsPath` + `imageUrl`), OR
-   - `numberedPages` (`countJsonPath`, `baseUrlJsonPath`, `padStart`, `extension`, `stripSuffixes`, `stripTokensFromScript`).
+### Endpoints
+1. **Catalogues (`popular`, `latest`, `search`)**: `request`, `itemSelector` or `itemsPath`, `fields` (`title`, `url`, optional `cover`, `latestChapter`), pagination (`hasNextPageSelector`, `hasNextPageJsonPath`, `hasNextPageCalc`), optional `clientFilterFields`, `clientSort`, `clientPaginate`, `excludeIf`, `pageSize`.
+2. **Series Details (`mangaDetails`)**: `request`, `fields` (`title` required; optional `cover`, `author`, `artist`, `description`, `status`, `genres`, `altTitles`), optional `statusMap`.
+3. **Chapter List (`chapters`)**: `request` or `"fallbackInline": true`, `fields` (`title`, `url`, optional `date`, `chapterNumber`), `"sortByNumber": "desc"` or `"reverseOrder": true`.
+4. **Chapter Pages (`pages`)**: `request` + HTML `itemSelector` + `imageUrl`, JSON `itemsPath` + `imageUrl`, OR `numberedPages`.
 
 ---
 
 ## 4. Testing Your Source Locally
 
-1. Open KumoYomi → **Sources & Repos** → **Import JSON (.json)** or **Paste JSON**.
-   - Note: if your source uses `"extends": "<template>"`, import the template `_templates/<template>.json` first (or test inside a self-contained `index.json`).
-2. Click **Test** on your source card to verify Popular p.1 extraction, or click **Inspect** to open the built-in interactive **Source Inspector** (test Popular/Latest/Search, click **Test Details →**, click **Test Pages →**, and inspect latency + live anti-hotlink Page 1 image rendering).
-3. Open **Explore** → search a title → open a manga detail page → verify cover loading, status, genres, chapter order, dates, and actual page rendering inside the reader.
-4. *(When contributing to `KumoYomi-Sources/extensions-source`)* run:
+1. Open KumoYomi → **Sources & Repos** → **Import JSON (.json)** or **Paste JSON** *(all 9 built-in templates are already available automatically in KumoYomi)*.
+2. Click **Inspect** on your source card to run the live 3-stage debugger (Popular/Latest/Search → Details & Chapters → Pages + Page 1 anti-hotlink preview & latency).
+3. Validate inside `extensions-source`:
    ```bash
    node scripts/validate-and-build.mjs --check
    ```
 
 ---
 
-## 5. AI-Assisted Source Authoring
-
-If you are using an AI coding agent (Antigravity, Claude Code, Codex, Cursor, etc.) to add a new source, paste the prompt below and supply the target website URL:
+## 5. AI-Assisted Source Authoring Prompt
 
 ````markdown
-Task: Add a new KumoYomi JSON source configuration for `<SITE_URL>` and prepare a PR for `KumoYomi-Sources/extensions-source`.
+Task: Add one independent KumoYomi JSON source file for `<SITE_URL>` in `KumoYomi-Sources/extensions-source`.
 
 Instructions:
-1. Read `KumoYomi/docs/ADDING_SOURCES.md` and `KumoYomi/src/core/types/source.ts` (or inspect `_templates/*.json` in `extensions-source`) to understand KumoYomi's exact JSON schema (`extends`, `RequestConfig`, `FieldExtractor`, `numberedPages`, `warmupUrl`).
-2. Inspect `<SITE_URL>` (catalogue/popular/latest/search, manga detail HTML/JSON, chapter list HTML/AJAX/JSON, chapter page image URLs, and image Referer/CDN requirements):
-   - First check whether it matches an existing `_templates/` theme (`origines`, `madara`, `mangathemesia`). If so, use `"extends"` and override only what differs.
-   - Check feasibility first: if the site relies on obfuscated JS payload encryption, canvas tile descrambling, or mandatory multi-step logins/hydrations unsupported by `source.ts`, clearly explain why instead of writing broken config.
-3. Create `sources/<site-id>.json` with clean selectors/JSON paths (`decodeHtmlEntities`, `absoluteUrl`, fallback `attr` arrays like `["data-src", "src"]` for lazy-loaded images, `statusMap`, etc.).
-4. Register the new file in `index.json` (or run `node scripts/validate-and-build.mjs` in `KumoYomi-Sources/extensions-source` with `--check`).
-5. Validate locally by pasting/importing the config into KumoYomi (Firefox) and testing: Search, Popular/Latest, Cover loading, Details, Chapters, and Chapter reading.
-6. Commit only the new/updated JSON config (never copyrighted assets) and open a Pull Request on `KumoYomi-Sources/extensions-source`.
+1. Read `KumoYomi/docs/ADDING_SOURCES.md` and check `_templates/` in `extensions-source` (9 reusable templates: `madara`, `mangathemesia`, `origines`, `pizzareader`, `fuzzydoodle`, `mmrcms`, `scanreader`, `iken`, `blossomscans`).
+2. Inspect `<SITE_URL>` (Popular/Latest/Search, Details, Chapters, Pages, image `Referer` requirements, NSFW rating).
+   - If it matches one of the 9 templates, keep the file minimal (~8–20 lines) using `"extends"`.
+   - If custom, start from `_examples/` (`02-custom-html.json`, `03-custom-json-api.json`, `04-script-hydration.json`), using `request.scriptJson` for `<script>` hydration, `clientFilterFields` if search is client-side, and `sortByNumber: "desc"`.
+   - If the site uses canvas descrambling or per-request JS AES/HMAC signing, stop and explain why instead of writing broken config.
+3. Save ONLY `sources/<lang>/<id>.json` (never edit `index.json`, `bundle.json`, or `README.md` manually).
+4. Run `node scripts/validate-and-build.mjs --check`, verify in KumoYomi (Import JSON + Inspect + Reader), and open a PR against `main`.
 ````
 
 ---
 
-## 6. Converting Existing Mihon / Keiyoushi Theme Extensions
+## 6. Converting Existing Mihon / Keiyoushi Extensions (9 Themes)
 
-For sites matching `origines`, `madara`, or `mangathemesia`, KumoYomi includes a small helper converter in [`tools/mihon-converter/convert.mjs`](../tools/mihon-converter/convert.mjs):
+Using [`tools/mihon-converter/convert.mjs`](../tools/mihon-converter/convert.mjs) (or `extensions-source/scripts/convert-mihon.mjs`):
 
 ```bash
-pnpm convert:mihon -- --input /path/to/keiyoushi-extension-dir --out ./output-source.json
+# Single source
+node tools/mihon-converter/convert.mjs --input /path/to/keiyoushi/src/fr/example --out-dir ./sources
+
+# Entire language directory (1 file per source)
+node tools/mihon-converter/convert.mjs --input /path/to/keiyoushi/src/en --out-dir ./sources
 ```
 
-Always inspect and verify every selector in the generated JSON before opening a PR on `KumoYomi-Sources/extensions-source`.
+Always inspect and verify every converted config inside KumoYomi before opening a PR.

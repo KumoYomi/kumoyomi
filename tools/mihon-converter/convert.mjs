@@ -15,13 +15,15 @@ const SUPPORTED_THEMES = new Set([
 ]);
 
 function parseArgs(argv) {
-  const args = { input: '', out: '', pretty: true };
+  const args = { input: '', out: '', outDir: '', pretty: true };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--input' || arg === '-i') {
       args.input = argv[++i] ?? '';
     } else if (arg === '--out' || arg === '-o') {
       args.out = argv[++i] ?? '';
+    } else if (arg === '--out-dir') {
+      args.outDir = argv[++i] ?? '';
     } else if (!args.input && !arg.startsWith('-')) {
       args.input = arg;
     }
@@ -172,7 +174,7 @@ function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.input) {
     console.log(
-      'Usage: node tools/mihon-converter/convert.mjs --input <dossier-extension-keiyoushi> [--out <fichier.json>]',
+      'Usage:\n  Single: node tools/mihon-converter/convert.mjs --input <keiyoushi-ext-dir> [--out <file.json>]\n  Batch:  node tools/mihon-converter/convert.mjs --input <keiyoushi-lang-dir> --out-dir <sources-dir>',
     );
     process.exit(1);
   }
@@ -193,6 +195,11 @@ function main() {
       mkdirSync(dirname(resolve(args.out)), { recursive: true });
       writeFileSync(resolve(args.out), `${json}\n`, 'utf8');
       console.log(`✅ Source générée : ${args.out}`);
+    } else if (args.outDir) {
+      const target = join(resolve(args.outDir), res.config.lang.toLowerCase(), `${res.config.id}.json`);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, `${json}\n`, 'utf8');
+      console.log(`✅ Source générée : ${target}`);
     } else {
       console.log(json);
     }
@@ -211,8 +218,23 @@ function main() {
       continue;
     }
     const res = convertKeiyoushiDirectory(subDir);
-    if (res.ok) converted.push(res.config);
-    else skipped.push({ dir: entry, reason: res.reason });
+    if (res.ok) {
+      converted.push(res.config);
+      if (args.outDir) {
+        const target = join(resolve(args.outDir), res.config.lang.toLowerCase(), `${res.config.id}.json`);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, `${JSON.stringify(res.config, null, 2)}\n`, 'utf8');
+      }
+    } else {
+      skipped.push({ dir: entry, reason: res.reason });
+    }
+  }
+
+  if (args.outDir) {
+    console.log(
+      `✅ ${converted.length} source(s) indépendante(s) écrite(s) dans ${args.outDir} (${skipped.length} ignorée(s)).`,
+    );
+    return;
   }
 
   const outputObj = {
