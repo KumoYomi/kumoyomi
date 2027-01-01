@@ -1,3 +1,5 @@
+import { planLibraryImport } from '@/src/core/sync/portable';
+import { urlKey } from '@/src/core/sync/portableCodec';
 import { db, getOrCreateSettings, hashStableId, normalizeMangaKey } from '@/src/core/db/db';
 import { notifyBadgeCount } from '@/src/core/extension/browserBridge';
 import { isLowResCoverUrl, shouldReplaceCoverUrl } from '@/src/core/parser/coverQuality';
@@ -25,10 +27,22 @@ export async function upsertMangaFromCatalogueItem(
   const now = Date.now();
 
   return db.transaction('rw', [db.mangas, db.mangaSources], async () => {
-    const existingLink = await db.mangaSources
+    let existingLink = await db.mangaSources
       .where('[sourceId+sourceMangaUrl]')
       .equals([item.sourceId, item.url])
       .first();
+
+    if (!existingLink) {
+      // A portable edition may now arrive with a tracking query or a trailing slash.
+      const key = urlKey(item.url);
+      if (key) {
+        const edition = 'm_' + hashStableId('edition:' + key);
+        const link = await db.mangaSources.get('ms_' + hashStableId(edition + '::' + item.sourceId));
+        if (link?.sourceId === item.sourceId && link.mangaId === edition && urlKey(link.sourceMangaUrl) === key) {
+          existingLink = link;
+        }
+      }
+    }
 
     if (existingLink) {
       const existingManga = await db.mangas.get(existingLink.mangaId);
@@ -148,7 +162,9 @@ export async function syncSourceChapters(
 ): Promise<{ chapters: ChapterEntity[]; newlyAddedCount: number }> {
   const now = Date.now();
 
-  return db.transaction('rw', [db.chapters, db.mangas], async () => {
+  return db.transaction('rw', [
+    db.chapters, db.mangas, db.mangaSources, db.history, db.settings, db.pendingResume,
+  ], async () => {
     const manga = await db.mangas.get(mangaId);
     const existingForSource = await db.chapters
       .where('[mangaId+sourceId]')
@@ -207,6 +223,36 @@ export async function syncSourceChapters(
 
     await db.chapters.where('[mangaId+sourceId]').equals([mangaId, sourceId]).delete();
     if (nextChapters.length > 0) {
+      const queued = manga ? await db.pendingResume.get(mangaId) : undefined;
+      if (manga && queued?.sourceId === sourceId) {
+        const links = await db.mangaSources.where('[mangaId+sourceId]').equals([mangaId, sourceId]).toArray();
+        const history = await db.history.where('mangaId').equals(mangaId).toArray();
+        const deleted = (await db.settings.get('default'))?.syncTombstones?.history;
+        const { progress } = queued;
+        const stale = history.some(h => h.readAt >= progress.readAt) ||
+          (deleted?.['hist_' + mangaId] ?? 0) >= progress.readAt;
+        if (stale || !links.some(l => urlKey(l.sourceMangaUrl) === urlKey(queued.seriesUrl))) {
+          await db.pendingResume.delete(mangaId);
+        } else {
+          const plan = planLibraryImport(
+            { mangas: [manga], mangaSources: links, chapters: nextChapters, history },
+            {
+              format: 'kumoyomi.library', version: 1, platform: 'android', exportedAt: now,
+              items: [{ url: queued.seriesUrl, title: manga.title, favorite: false, categories: [], updatedAt: progress.readAt, progress }],
+            },
+            now,
+            { deleted },
+          );
+          if (plan.history.length) {
+            for (const change of plan.chapters) {
+              const index = nextChapters.findIndex(c => c.id === change.id);
+              if (index >= 0) nextChapters[index] = change;
+            }
+            await db.history.bulkPut(plan.history);
+            await db.pendingResume.delete(mangaId);
+          }
+        }
+      }
       await db.chapters.bulkPut(nextChapters);
     }
 

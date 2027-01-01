@@ -8,8 +8,10 @@ export const DEFAULT_GOOGLE_DRIVE_CLIENT_ID = (
     ?.VITE_GOOGLE_DRIVE_CLIENT_ID || BUILTIN_GOOGLE_DRIVE_CLIENT_ID
 ).trim();
 
+export const GOOGLE_DRIVE_REQUIRED_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+
 export const GOOGLE_DRIVE_SCOPES = [
-  'https://www.googleapis.com/auth/drive.appdata',
+  GOOGLE_DRIVE_REQUIRED_SCOPE,
   'https://www.googleapis.com/auth/userinfo.email',
 ] as const;
 
@@ -17,6 +19,7 @@ export type GoogleDriveAuthErrorCode =
   | 'no_client_id'
   | 'identity_unavailable'
   | 'cancelled'
+  | 'missing_scope'
   | 'needs_reauth'
   | 'oauth_error';
 
@@ -189,7 +192,7 @@ export function buildGoogleOAuthUrl(params: {
   url.searchParams.set('state', params.state);
   url.searchParams.set('include_granted_scopes', 'true');
   if (params.interactive) {
-    url.searchParams.set('prompt', 'select_account');
+    url.searchParams.set('prompt', 'select_account consent');
   } else {
     url.searchParams.set('prompt', 'none');
     if (params.loginHint) {
@@ -232,6 +235,17 @@ export function parseGoogleOAuthRedirectUrl(
   const accessToken = params.get('access_token')?.trim();
   if (!accessToken) {
     throw new GoogleDriveAuthError('oauth_error', 'Google OAuth did not return an access token.');
+  }
+
+  const rawScope = params.get('scope')?.trim();
+  if (rawScope) {
+    const grantedScopes = rawScope.split(/\s+/).filter(Boolean);
+    if (!grantedScopes.includes(GOOGLE_DRIVE_REQUIRED_SCOPE)) {
+      throw new GoogleDriveAuthError(
+        'missing_scope',
+        'Google Drive permission (drive.appdata) was not checked on the Google consent screen.',
+      );
+    }
   }
 
   const rawExpires = Number.parseInt(params.get('expires_in') ?? '3600', 10);

@@ -46,8 +46,8 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             TAG="${GITHUB_REF_NAME}"
             VERSION="${TAG#v}"
-          elif [ -n "${{ github.event.inputs.version }}" ]; then
-            RAW_VER="${{ github.event.inputs.version }}"
+          elif [ -n "$REQUESTED_VERSION" ]; then
+            RAW_VER="$REQUESTED_VERSION"
             VERSION="${RAW_VER#v}"
             TAG="v${VERSION}"
           else
@@ -58,6 +58,11 @@ jobs:
             else
               TAG="${BASE_TAG}"
             fi
+          fi
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a stable three-part manifest version" >&2
+            exit 1
           fi
 
           # Temporarily align manifest versions if overridden via workflow input/tag
@@ -77,6 +82,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUESTED_VERSION: ${{ github.event.inputs.version }}
 
       - name: Typecheck and unit tests
         run: |
@@ -104,6 +110,9 @@ jobs:
 
           printf '%s\n' \
             "## KumoYomi ${{ steps.meta.outputs.tag }}" \
+            "" \
+            "### Read on Android" \
+            "Get [Kumo for Android](https://github.com/KumoYomi/kumoyomi-android/releases/latest). Exchange favorites and reading progress from Settings using a JSON file or an optional Google Drive transfer." \
             "" \
             "### Quick Installation" \
             "- **Firefox (Desktop — standard / temporary / unlisted):** download \`*-firefox.zip\`, open \`about:debugging#/runtime/this-firefox\` → **Load Temporary Add-on…** and select the \`.zip\` archive (or extracted \`manifest.json\`)." \

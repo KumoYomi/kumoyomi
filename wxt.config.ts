@@ -11,6 +11,10 @@ const CHROME_MANIFEST_PUBLIC_KEY =
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifestVersion: 3,
+  // Mozilla needs only the browser extension sources to reproduce its build.
+  zip: {
+    excludeSources: ['**/*.bk.zip', '**/*.p12', '**/*.jks', '**/*.keystore'],
+  },
   vite: (env) => ({
     plugins: [tailwindcss()],
     ...(env.browser === 'firefox'
@@ -28,7 +32,7 @@ export default defineConfig({
     short_name: 'KumoYomi',
     description:
       '100% local decentralized manga reader and aggregator powered by external JSON source repositories.',
-    version: '0.6.0',
+    version: '0.6.1',
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',

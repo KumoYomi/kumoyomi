@@ -1,13 +1,22 @@
 # Contributing to KumoYomi
 
-Thank you for contributing to **KumoYomi**! Before opening a Pull Request, please check whether your contribution belongs in this repository or the external source repository:
+This repository (`KumoYomi/kumoyomi`, `0.6.1`) hosts the desktop browser extension. The companion Android app **Kumo** (`1.0.3`) is maintained separately at [KumoYomi/kumoyomi-android](https://github.com/KumoYomi/kumoyomi-android) with its [README](https://github.com/KumoYomi/kumoyomi-android/blob/HEAD/README.md) and [French guide](https://github.com/KumoYomi/kumoyomi-android/blob/HEAD/lite/README.md) at the repository root. Keep signing keys, user backups, reading history, cookies, and local settings out of Git. The two projects use [different licenses](README.md#license--privacy).
+
+## Shared library format
+
+Both `KumoYomi/kumoyomi` and [KumoYomi/kumoyomi-android](https://github.com/KumoYomi/kumoyomi-android) carry the portable exchange contract at [shared/README.md](shared/README.md) and the shared test fixture at [shared/fixtures/library-v1.json](shared/fixtures/library-v1.json). Library exchange between the browser extension and the Android app is manual (by JSON file or opt-in Google Drive) and stays separate from native browser-to-browser sync and each app's own full backup format. Whenever changing the exchange format or URL matching, keep `shared/README.md` and `shared/fixtures/library-v1.json` aligned across both repositories, use only public fictitious examples without personal data, and run the contract tests in both repositories. Browser extension releases in this repository use `vX.Y.Z` tags, and stable Android downloads are published at [KumoYomi/kumoyomi-android releases](https://github.com/KumoYomi/kumoyomi-android/releases/latest).
+
+## Browser extension
+
+Thank you for contributing to **KumoYomi**! Before opening a Pull Request, please check which repository matches your contribution.
 
 | What you want to change | Target repository |
 | --- | --- |
 | Reader UI, library features, parser engine, i18n (`en`, `fr`, `es`, `zh`), extension APIs, tests | **`KumoYomi/kumoyomi`** (this repo) |
+| Android app UI, Gradle build, Android reader features, Android-side exchange | [**`KumoYomi/kumoyomi-android`**](https://github.com/KumoYomi/kumoyomi-android) |
 | Adding, fixing, or removing a specific manga website JSON config or `_templates/*.json` | [**`KumoYomi-Sources/extensions-source`**](https://github.com/KumoYomi-Sources/extensions-source) |
 
-> **Neutral-shell policy:** Never commit real third-party scan/manga website URLs, copyrighted series titles, or scraped artwork into `KumoYomi/kumoyomi`. Use `tools/mock-manga-servers.mjs` and synthetic fixtures under `tests/fixtures/` when testing parser behavior.
+> **Neutral-shell policy:** Never commit real third-party scan/manga website URLs, copyrighted series titles, or scraped artwork into the browser extension. Use `tools/mock-manga-servers.mjs` and synthetic fixtures under `tests/fixtures/` when testing parser behavior.
 
 ---
 

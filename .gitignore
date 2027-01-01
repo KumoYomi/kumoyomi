@@ -6,3 +6,16 @@ coverage/
 *.log
 *.local
 .DS_Store
+
+# Device data and local signing material
+*.bk.zip
+*.p12
+*.jks
+*.keystore
+*.pem
+*.apk
+*.aab
+*.apks
+*.key
+local.properties
+keystore.properties

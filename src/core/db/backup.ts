@@ -165,8 +165,8 @@ export async function exportBackupPayload(): Promise<KumoYomiBackupPayload> {
   };
 }
 
-export function triggerJsonDownload(filename: string, data: unknown): void {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+export function triggerJsonDownload(filename: string, data: unknown, compact = false): void {
+  const blob = new Blob([JSON.stringify(data, null, compact ? undefined : 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -203,6 +203,7 @@ export async function importBackupJson(
       db.offlineChapters,
       db.chapterPageBlobs,
       db.chapterPageLists,
+      db.pendingResume,
     ],
     async () => {
       if (mode === 'replace') {
@@ -217,6 +218,7 @@ export async function importBackupJson(
           db.offlineChapters.clear(),
           db.chapterPageBlobs.clear(),
           db.chapterPageLists.clear(),
+          db.pendingResume.clear(),
         ]);
 
         if (data.repositories.length) await db.repositories.bulkPut(data.repositories);

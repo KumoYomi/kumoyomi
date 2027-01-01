@@ -401,7 +401,12 @@ export async function syncWithGoogleDrive(options?: {
       });
       return outcome.result;
     } catch (err) {
-      const isReauth = err instanceof GoogleDriveAuthError && err.code === 'needs_reauth';
+      const isMissingScope = err instanceof GoogleDriveAuthError && err.code === 'missing_scope';
+      const isReauth =
+        isMissingScope || (err instanceof GoogleDriveAuthError && err.code === 'needs_reauth');
+      if (isMissingScope) {
+        await invalidateStoredGoogleAccessToken();
+      }
       const message = err instanceof Error ? err.message : 'Google Drive sync failed.';
       await updateGoogleDriveSyncSettings({
         lastSyncStatus: isReauth ? 'needs_reauth' : 'error',

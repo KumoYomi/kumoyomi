@@ -1,3 +1,4 @@
+import type { PendingResume } from '@/src/core/sync/portable';
 import Dexie, { type EntityTable } from 'dexie';
 import type {
   AppLocale,
@@ -93,6 +94,7 @@ export class KumoYomiDB extends Dexie {
   mangaSources!: EntityTable<MangaSourceLink, 'id'>;
   chapters!: EntityTable<ChapterEntity, 'id'>;
   history!: EntityTable<ReadingHistoryEntry, 'id'>;
+  pendingResume!: EntityTable<PendingResume, 'id'>;
   coverBlobs!: EntityTable<CoverBlobCacheEntry, 'url'>;
   offlineChapters!: EntityTable<OfflineChapterMeta, 'chapterId'>;
   chapterPageBlobs!: EntityTable<OfflinePageBlob, 'id'>;
@@ -159,6 +161,8 @@ export class KumoYomiDB extends Dexie {
       chapterPageLists: 'chapterId, sourceId, cachedAt, lastAccessedAt',
       settings: 'id',
     });
+    // Local transfer queue only. It never replaces or enters the native browser synchronization payload.
+    this.version(5).stores({ pendingResume: 'id, sourceId' });
   }
 }
 

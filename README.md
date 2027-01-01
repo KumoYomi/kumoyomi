@@ -1,13 +1,24 @@
 # KumoYomi
 
+This repository hosts the KumoYomi desktop browser extension. The companion Android app **Kumo** is maintained in a separate repository at [KumoYomi/kumoyomi-android](https://github.com/KumoYomi/kumoyomi-android).
+
+| Platform | Version | Repository | Getting started |
+| --- | --- | --- | --- |
+| Desktop browsers | 0.6.1 | [`KumoYomi/kumoyomi`](https://github.com/KumoYomi/kumoyomi) (this repo) | [Install](#installation) · [Build](#development--build) |
+| Kumo for Android 8+ | 1.0.3 | [`KumoYomi/kumoyomi-android`](https://github.com/KumoYomi/kumoyomi-android) | [Download](https://github.com/KumoYomi/kumoyomi-android/releases/latest) · [README](https://github.com/KumoYomi/kumoyomi-android/blob/HEAD/README.md) · [French guide](https://github.com/KumoYomi/kumoyomi-android/blob/HEAD/lite/README.md) |
+
+Transfer favorites, categories, and reading positions manually between the browser extension and the Android app using a [shared JSON file](shared/README.md) or an opt-in Google Drive exchange. There is no automatic browser-to-Android sync, and you preview and confirm changes on the receiving device. Both apps keep their own full backups, and native browser-to-browser sync remains independent.
+
+## Desktop extension
+
 **100% local, privacy-first manga & webtoon aggregator and reader for desktop browsers (Firefox, Chrome, Brave, Edge).**
 
 - **Official Portal:** [https://kumoyomi.github.io/](https://kumoyomi.github.io/)
-- **Latest Releases:** [GitHub Releases (`v0.6.0`)](https://github.com/KumoYomi/kumoyomi/releases)
+- **Latest Releases:** [GitHub Releases (`v0.6.1`)](https://github.com/KumoYomi/kumoyomi/releases)
 - **Firefox Add-ons (AMO):** [addons.mozilla.org/firefox/addon/kumoyomi](https://addons.mozilla.org/firefox/addon/kumoyomi/) *(pending review)*
 - **Community Sources:** [`KumoYomi-Sources/extensions-source`](https://github.com/KumoYomi-Sources/extensions-source) *(+ direct Keiyoushi importer inside the app)*
 
-KumoYomi runs entirely inside your browser as a full-tab MV3 extension (`app.html`). It ships as a **neutral reader shell** with zero hardcoded websites, zero accounts, zero tracking servers, and zero telemetry:
+The desktop extension runs entirely inside your browser as a full-tab MV3 extension (`app.html`). It ships as a **neutral reader shell** with zero hardcoded websites, zero accounts, zero tracking servers, and zero telemetry:
 
 - Your **library, history, offline chapters, and persistent page cache** live locally in IndexedDB (Dexie).
 - **Optional 1-click Google Drive Sync** syncs your library, progress, sources, and portable settings directly with your own hidden Google Drive `appDataFolder` — zero KumoYomi servers, no manual Google Cloud setup required.
@@ -15,7 +26,9 @@ KumoYomi runs entirely inside your browser as a full-tab MV3 extension (`app.htm
 
 ---
 
-## Core Features (`v0.6.0`)
+## Core Features (`v0.6.1`)
+
+- **Continue reading with [Kumo for Android](https://github.com/KumoYomi/kumoyomi-android/releases/latest)**. Open Settings → Exchange with Android to share favorites, categories and your latest reading positions by file or Google Drive. Review changes before applying them. The extension keeps newer local readings and can wait for chapters to load.
 
 - **Modular JSON Parser & 9 Built-In Templates (`src/core/parser/`)**: Parses HTML (`DOMParser`), REST JSON APIs, `json-html` endpoints, and inline `<script>` JSON hydration (`__NEXT_DATA__`, `ts_reader.run`) with zero remote executable code. Ships with 9 built-in reusable templates (`madara`, `mangathemesia`, `origines`, `pizzareader`, `fuzzydoodle`, `mmrcms`, `scanreader`, `iken`, `blossomscans`).
 - **Direct Keiyoushi / Mihon Catalog Importer**: Paste `https://github.com/keiyoushi/extensions-source` inside **Sources & Repos** to browse and install compatible sources across 26+ languages in **list or icon grid** view.
@@ -59,7 +72,7 @@ Filter by status or custom categories, view unread counts, switch between dark *
 
 ![My Library](docs/screenshots/05-library.png)
 
-### 6. Sync Across Devices in 1 Click & Manage Cache
+### 6. Sync Between Browsers & Manage Cache
 Visit **Settings** to connect **Google Drive Sync** in 1 click (private `appDataFolder`, zero KumoYomi servers), tune the 5 GB LRU page cache, customize accent colors, and export/import `.json` backups.
 
 ![Settings and Google Drive Sync](docs/screenshots/06-settings.png)
@@ -99,6 +112,7 @@ KumoYomi keeps sources modular inside [`KumoYomi-Sources/extensions-source`](htt
 
 ```text
 kumoyomi/
+├── shared/                   # Portable exchange spec (shared/README.md) and fixtures (shared/fixtures/library-v1.json)
 ├── entrypoints/
 │   ├── app/                  # Full-tab React entry point (index.html, main.tsx, style.css)
 │   ├── background.ts         # MV3 service worker (update alarm, Google Drive sync alarm, DNR, notifications)
@@ -124,7 +138,7 @@ kumoyomi/
 │   ├── mock-manga-servers.mjs# Local test mock servers
 │   └── mihon-converter/      # 9-theme Mihon/Keiyoushi converter CLI (single or --out-dir batch)
 ├── tests/                    # Vitest suite (parser, pre-release fixes, Google Drive Sync)
-└── docs/                     # Source guide, roadmap & high-DPI v0.6.0 screenshots
+└── docs/                     # Source guide, roadmap & high-DPI screenshots
 ```
 
 ---
@@ -136,7 +150,7 @@ kumoyomi/
 ```bash
 corepack pnpm install
 corepack pnpm typecheck        # TypeScript check
-corepack pnpm test             # Vitest unit tests (63 tests)
+corepack pnpm test             # Vitest unit tests
 corepack pnpm build            # Chrome MV3 -> .output/chrome-mv3 (fixed public key)
 corepack pnpm build:firefox:amo # Firefox AMO MV3 -> .output/firefox-mv3 (optional_host_permissions)
 corepack pnpm zip:firefox:amo  # Firefox AMO upload + source ZIPs
@@ -146,6 +160,6 @@ corepack pnpm zip:firefox:amo  # Firefox AMO upload + source ZIPs
 
 ## License & Privacy
 
-- Licensed under the [MIT License](LICENSE).
-- Zero telemetry, zero KumoYomi servers — see [PRIVACY.md](PRIVACY.md) for local storage and optional Google Drive `appDataFolder` details.
+- The browser extension uses the [MIT License](LICENSE). Its [privacy policy](PRIVACY.md) describes local storage, optional browser-to-browser Google Drive sync, and manual Android library exchange.
+- The companion [Android app](https://github.com/KumoYomi/kumoyomi-android) is maintained in its own repository under the GNU GPL v3. Third-party extensions and dependencies retain their respective licenses.
 - Roadmap & store status: [docs/ROADMAP.md](docs/ROADMAP.md).

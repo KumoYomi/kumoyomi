@@ -54,11 +54,15 @@ import {
   scanKeiyoushiCatalog,
 } from '@/src/core/parser/keiyoushiImporter';
 import {
-  addOrRefreshRepositoryByUrl,
   importLocalJsonConfig,
+  installSelectedJsonRepoSources,
   isManualLocalRepoId,
+  type JsonRepoCatalogScanResult,
+  KUMOYOMI_OFFICIAL_REPO_URL,
+  refreshInstalledJsonRepoSources,
   removeRepository,
   removeSource,
+  scanJsonRepositoryCatalog,
   setSourceEnabled,
   setSourceFavorite,
 } from '@/src/core/parser/repositoryService';
@@ -431,6 +435,9 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
   const [sessionNonce, setSessionNonce] = useState(0);
   const [inspectingSourceId, setInspectingSourceId] = useState<string | null>(null);
   const [keiyoushiScan, setKeiyoushiScan] = useState<KeiyoushiCatalogScanResult | null>(null);
+  const [jsonRepoScan, setJsonRepoScan] = useState<JsonRepoCatalogScanResult | null>(null);
+  const [jsonRepoLangFilter, setJsonRepoLangFilter] = useState<string>('all');
+  const [catalogScanKind, setCatalogScanKind] = useState<'keiyoushi' | 'json'>('keiyoushi');
   const [keiyoushiScanProgress, setKeiyoushiScanProgress] = useState<{
     done: number;
     total: number;
@@ -514,13 +521,37 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
     [sources],
   );
 
-  const annotatedKeiyoushiEntries = useMemo(() => {
-    if (!keiyoushiScan) return [];
-    return keiyoushiScan.entries.map((entry) => ({
-      ...entry,
-      alreadyInstalled: isCatalogEntryInstalled(entry),
-    }));
-  }, [keiyoushiScan, isCatalogEntryInstalled]);
+  const hasActiveCatalog = Boolean(keiyoushiScan || jsonRepoScan);
+
+  const jsonRepoLangs = useMemo(() => {
+    if (!jsonRepoScan) return [];
+    return Array.from(new Set(jsonRepoScan.entries.map((e) => e.lang.toLowerCase()))).sort();
+  }, [jsonRepoScan]);
+
+  const annotatedKeiyoushiEntries = useMemo<KeiyoushiCatalogEntry[]>(() => {
+    if (keiyoushiScan) {
+      return keiyoushiScan.entries.map((entry) => ({
+        ...entry,
+        alreadyInstalled: isCatalogEntryInstalled(entry),
+      }));
+    }
+    if (jsonRepoScan) {
+      return jsonRepoScan.entries.map((entry) => ({
+        slug: entry.id,
+        id: entry.id,
+        name: entry.name,
+        lang: entry.lang,
+        baseUrl: entry.baseUrl,
+        iconUrl: entry.iconUrl,
+        nsfw: entry.nsfw,
+        theme: entry.extendsId,
+        compatible: true,
+        compatReason: entry.extendsId ? 'supported_theme' : 'supported_recipe',
+        alreadyInstalled: isCatalogEntryInstalled({ slug: entry.id, ...entry }),
+      }));
+    }
+    return [];
+  }, [keiyoushiScan, jsonRepoScan, isCatalogEntryInstalled]);
 
   const keiyoushiAvailableCount = useMemo(
     () =>
@@ -534,7 +565,7 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
   );
 
   useEffect(() => {
-    if (!keiyoushiScan) return;
+    if (!hasActiveCatalog) return;
     const selectableSlugs = new Set(
       annotatedKeiyoushiEntries
         .filter((e) => e.compatible && !e.alreadyInstalled)
@@ -553,11 +584,14 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
       }
       return changed ? next : prev;
     });
-  }, [keiyoushiScan, annotatedKeiyoushiEntries]);
+  }, [hasActiveCatalog, annotatedKeiyoushiEntries]);
 
   const matchesKeiyoushiMeta = useMemo(() => {
     const q = keiyoushiSearch.trim().toLowerCase();
     return (entry: KeiyoushiCatalogEntry) => {
+      if (jsonRepoScan && jsonRepoLangFilter !== 'all' && entry.lang.toLowerCase() !== jsonRepoLangFilter) {
+        return false;
+      }
       if (keiyoushiAgeFilter === 'sfw' && entry.nsfw) return false;
       if (keiyoushiAgeFilter === 'nsfw' && !entry.nsfw) return false;
       if (
@@ -571,10 +605,10 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
       }
       return true;
     };
-  }, [keiyoushiSearch, keiyoushiAgeFilter]);
+  }, [jsonRepoScan, jsonRepoLangFilter, keiyoushiSearch, keiyoushiAgeFilter]);
 
   const filteredKeiyoushiEntries = useMemo(() => {
-    if (!keiyoushiScan) return [];
+    if (!hasActiveCatalog) return [];
     const list = annotatedKeiyoushiEntries.filter((entry) => {
       if (keiyoushiFilter === 'available' && (!entry.compatible || entry.alreadyInstalled)) {
         return false;
@@ -599,7 +633,7 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
     });
     return sorted;
   }, [
-    keiyoushiScan,
+    hasActiveCatalog,
     annotatedKeiyoushiEntries,
     keiyoushiFilter,
     keiyoushiSort,
@@ -633,6 +667,7 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
     setRepoUrlInput(normalized);
     setAddingRepo(true);
     setFeedback(null);
+    setCatalogScanKind('keiyoushi');
     setKeiyoushiScanProgress({ done: 0, total: 0 });
     try {
       if (permPromise) await permPromise;
@@ -643,11 +678,47 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
         },
         langOverride,
       );
+      setJsonRepoScan(null);
       setKeiyoushiScan(scan);
       setRepoUrlInput(scan.target.canonicalRepoUrl);
       setKeiyoushiSearch('');
       setKeiyoushiFilter('available');
       // Pré-sélectionne rien par défaut pour un choix explicite propre
+      setKeiyoushiSelected(new Set());
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : t('sources.repoAddError'),
+      });
+    } finally {
+      setKeiyoushiScanProgress(null);
+      setAddingRepo(false);
+    }
+  }
+
+  async function startJsonRepoScan(rawUrl: string) {
+    const normalized = rawUrl.trim();
+    if (!normalized) return;
+    const permPromise =
+      isExtensionContext() && !globalPermRef.current
+        ? requestRepositoryOriginPermission(normalized)
+        : null;
+    setRepoUrlInput(normalized);
+    setAddingRepo(true);
+    setFeedback(null);
+    setCatalogScanKind('json');
+    setKeiyoushiScanProgress({ done: 0, total: 0 });
+    try {
+      if (permPromise) await permPromise;
+      const scan = await scanJsonRepositoryCatalog(normalized, (done, total) => {
+        setKeiyoushiScanProgress({ done, total });
+      });
+      setKeiyoushiScan(null);
+      setJsonRepoScan(scan);
+      setJsonRepoLangFilter('all');
+      setKeiyoushiSearch('');
+      setKeiyoushiFilter('available');
+      setKeiyoushiAgeFilter('all');
       setKeiyoushiSelected(new Set());
     } catch (err) {
       setFeedback({
@@ -675,7 +746,7 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
   }
 
   function selectAllCompatibleKeiyoushi() {
-    if (!keiyoushiScan) return;
+    if (!hasActiveCatalog) return;
     const visibleCompat = filteredKeiyoushiEntries
       .filter((e) => e.compatible && !e.alreadyInstalled)
       .map((e) => e.slug);
@@ -688,7 +759,7 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
   }
 
   async function handleInstallSelectedKeiyoushi() {
-    if (!keiyoushiScan || keiyoushiSelected.size === 0) return;
+    if (!hasActiveCatalog || keiyoushiSelected.size === 0) return;
     const eligibleEntries = annotatedKeiyoushiEntries.filter(
       (e) => keiyoushiSelected.has(e.slug) && e.compatible && !e.alreadyInstalled,
     );
@@ -706,6 +777,22 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
     setFeedback(null);
     try {
       if (permPromise) await permPromise;
+      if (jsonRepoScan) {
+        const res = await installSelectedJsonRepoSources(jsonRepoScan, slugs, {
+          skipAlreadyInstalled: true,
+        });
+        setPermTick((n) => n + 1);
+        setKeiyoushiSelected(new Set());
+        setFeedback({
+          kind: 'ok',
+          text: t('sources.jsonCatalogImported', {
+            name: res.repo.name,
+            installed: res.installedCount,
+          }),
+        });
+        return;
+      }
+      if (!keiyoushiScan) return;
       const res = await importSelectedKeiyoushiSources(
         keiyoushiScan,
         slugs,
@@ -755,34 +842,7 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
       await startKeiyoushiScan(rawUrl);
       return;
     }
-    // Call Firefox permissions.request synchronously inside user gesture before any await
-    const permPromise =
-      isExtensionContext() && !globalPermRef.current
-        ? requestRepositoryOriginPermission(rawUrl)
-        : null;
-    setAddingRepo(true);
-    setFeedback(null);
-    try {
-      if (permPromise) await permPromise;
-      const res = await addOrRefreshRepositoryByUrl(rawUrl);
-      setPermTick((n) => n + 1);
-      setRepoUrlInput('');
-      setFeedback({
-        kind: 'ok',
-        text: t('sources.repoAdded', {
-          name: res.repo.name,
-          sources: res.sourcesCount,
-          templates: res.templatesCount,
-        }),
-      });
-    } catch (err) {
-      setFeedback({
-        kind: 'error',
-        text: err instanceof Error ? err.message : t('sources.repoAddError'),
-      });
-    } finally {
-      setAddingRepo(false);
-    }
+    await startJsonRepoScan(rawUrl);
   }
 
   async function handleRefreshRepo(repoId: string, url: string) {
@@ -794,6 +854,10 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
     const repoSourceUrls = sources
       .filter((s) => s.repoId === repoId)
       .map((s) => s.baseUrl);
+    if (repoSourceUrls.length === 0) {
+      await startJsonRepoScan(url);
+      return;
+    }
     const permPromise =
       isExtensionContext() && !globalPermRef.current
         ? requestBatchOriginPermissions([url, ...repoSourceUrls])
@@ -802,7 +866,7 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
     setFeedback(null);
     try {
       if (permPromise) await permPromise;
-      const res = await addOrRefreshRepositoryByUrl(url);
+      const res = await refreshInstalledJsonRepoSources(repoId, url);
       setPermTick((n) => n + 1);
       setFeedback({
         kind: 'ok',
@@ -947,7 +1011,7 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
           }
           continue;
         }
-        const res = await addOrRefreshRepositoryByUrl(repo.url);
+        const res = await refreshInstalledJsonRepoSources(repo.id, repo.url);
         updatedSources += res.sourcesCount;
       }
       setFeedback({
@@ -1124,30 +1188,47 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
         </form>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <p className="ky-soft text-xs">{t('sources.localHint')}</p>
-          <button
-            type="button"
-            disabled={addingRepo}
-            onClick={() => void startKeiyoushiScan(KEIYOUSHI_DEFAULT_REPO_URL)}
-            className="ky-chip inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
-          >
-            <FolderGit2 className="ky-muted h-3.5 w-3.5 stroke-[1.75]" />
-            {t('sources.keiyoushiChip')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-official-repo-chip="true"
+              disabled={addingRepo}
+              onClick={() => void startJsonRepoScan(KUMOYOMI_OFFICIAL_REPO_URL)}
+              className="ky-chip inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
+            >
+              <BookOpen className="ky-muted h-3.5 w-3.5 stroke-[1.75]" />
+              {t('sources.officialRepoChip')}
+            </button>
+            <button
+              type="button"
+              disabled={addingRepo}
+              onClick={() => void startKeiyoushiScan(KEIYOUSHI_DEFAULT_REPO_URL)}
+              className="ky-chip inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
+            >
+              <FolderGit2 className="ky-muted h-3.5 w-3.5 stroke-[1.75]" />
+              {t('sources.keiyoushiChip')}
+            </button>
+          </div>
         </div>
         {keiyoushiScanProgress && keiyoushiScanProgress.total > 0 && (
           <div className="ky-accent-text mt-3 flex items-center gap-2 text-xs tabular-nums">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
             <span>
-              {t('sources.scanningKeiyoushi', {
-                done: keiyoushiScanProgress.done,
-                total: keiyoushiScanProgress.total,
-              })}
+              {t(
+                catalogScanKind === 'json'
+                  ? 'sources.scanningJsonRepo'
+                  : 'sources.scanningKeiyoushi',
+                {
+                  done: keiyoushiScanProgress.done,
+                  total: keiyoushiScanProgress.total,
+                },
+              )}
             </span>
           </div>
         )}
       </section>
 
-      {keiyoushiScan &&
+      {hasActiveCatalog &&
         (() => {
           const renderKeiyoushiEntry = (entry: KeiyoushiCatalogEntry) => {
             const canSelect = entry.compatible && !entry.alreadyInstalled;
@@ -1424,53 +1505,88 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
               : 'grid max-h-[32rem] grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2 overflow-y-auto pr-1';
 
           return (
-            <section className="ky-surface space-y-4 rounded-2xl border border-[var(--ky-accent-ring)] p-4 sm:p-5">
+            <section
+              data-catalog-picker={jsonRepoScan ? 'json' : 'keiyoushi'}
+              className="ky-surface space-y-4 rounded-2xl border border-[var(--ky-accent-ring)] p-4 sm:p-5"
+            >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="ky-heading flex items-center gap-2 text-sm font-semibold">
                     <FolderGit2 className="ky-muted h-4 w-4 stroke-[1.75]" />
-                    {t('sources.keiyoushiPickerTitle')}
+                    {jsonRepoScan ? jsonRepoScan.name : t('sources.keiyoushiPickerTitle')}
                   </h3>
                   <p className="ky-muted mt-0.5 text-xs tabular-nums">
-                    {t('sources.keiyoushiPickerSubtitle', {
-                      compatible: keiyoushiScan.compatibleCount,
-                      total: keiyoushiScan.entries.length,
-                      branch: keiyoushiScan.branch,
-                      lang: keiyoushiScan.target.langCode,
-                    })}
+                    {jsonRepoScan
+                      ? t('sources.jsonCatalogSubtitle', {
+                          total: jsonRepoScan.entries.length,
+                          name: jsonRepoScan.name,
+                        })
+                      : t('sources.keiyoushiPickerSubtitle', {
+                          compatible: keiyoushiScan!.compatibleCount,
+                          total: keiyoushiScan!.entries.length,
+                          branch: keiyoushiScan!.branch,
+                          lang: keiyoushiScan!.target.langCode,
+                        })}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="ky-surface-2 flex items-center gap-0.5 rounded-full border p-1 text-[11px]">
-                    {(['fr', 'en', 'es', 'all'] as const).map((langOption) => {
-                      const active = keiyoushiScan.target.langCode === langOption;
-                      return (
-                        <button
-                          key={langOption}
-                          type="button"
-                          disabled={addingRepo || Boolean(keiyoushiInstalling)}
-                          onClick={() =>
-                            void startKeiyoushiScan(
-                              keiyoushiScan.target.canonicalRepoUrl,
-                              langOption,
-                            )
-                          }
-                          className={`rounded-full px-2.5 py-1 font-medium uppercase transition-colors ${
-                            active
-                              ? 'ky-btn-primary'
-                              : 'ky-muted hover:text-[var(--ky-text-heading)]'
-                          }`}
-                        >
-                          {langOption}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {keiyoushiScan && (
+                    <div className="ky-surface-2 flex items-center gap-0.5 rounded-full border p-1 text-[11px]">
+                      {(['fr', 'en', 'es', 'all'] as const).map((langOption) => {
+                        const active = keiyoushiScan.target.langCode === langOption;
+                        return (
+                          <button
+                            key={langOption}
+                            type="button"
+                            disabled={addingRepo || Boolean(keiyoushiInstalling)}
+                            onClick={() =>
+                              void startKeiyoushiScan(
+                                keiyoushiScan.target.canonicalRepoUrl,
+                                langOption,
+                              )
+                            }
+                            className={`rounded-full px-2.5 py-1 font-medium uppercase transition-colors ${
+                              active
+                                ? 'ky-btn-primary'
+                                : 'ky-muted hover:text-[var(--ky-text-heading)]'
+                            }`}
+                          >
+                            {langOption}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {jsonRepoScan && jsonRepoLangs.length > 1 && (
+                    <div className="ky-surface-2 flex items-center gap-0.5 rounded-full border p-1 text-[11px]">
+                      {['all', ...jsonRepoLangs].map((langOption) => {
+                        const active = jsonRepoLangFilter === langOption;
+                        return (
+                          <button
+                            key={langOption}
+                            type="button"
+                            onClick={() => setJsonRepoLangFilter(langOption)}
+                            className={`rounded-full px-2.5 py-1 font-medium uppercase transition-colors ${
+                              active
+                                ? 'ky-btn-primary'
+                                : 'ky-muted hover:text-[var(--ky-text-heading)]'
+                            }`}
+                          >
+                            {langOption}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <button
                     type="button"
-                    onClick={() => setKeiyoushiScan(null)}
+                    onClick={() => {
+                      setKeiyoushiScan(null);
+                      setJsonRepoScan(null);
+                    }}
                     className="ky-chip inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -1770,13 +1886,18 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
                   </div>
 
                   <div className="mt-auto flex w-full items-center justify-center gap-1 border-t border-[var(--ky-border)] pt-2">
-                    {isKeiyoushi && (
+                    {!repo.url.startsWith('local://') && (
                       <button
                         type="button"
+                        data-repo-open-catalog={repo.id}
                         disabled={addingRepo}
                         title={t('sources.keiyoushiOpenCatalog')}
                         aria-label={t('sources.keiyoushiOpenCatalog')}
-                        onClick={() => void startKeiyoushiScan(repo.url)}
+                        onClick={() =>
+                          void (isKeiyoushi
+                            ? startKeiyoushiScan(repo.url)
+                            : startJsonRepoScan(repo.url))
+                        }
                         className="ky-btn-secondary inline-flex h-7 w-7 items-center justify-center rounded-full disabled:opacity-50"
                       >
                         <BookOpen className="h-3.5 w-3.5" />
@@ -1833,11 +1954,16 @@ export function SourcesPage({ initialRepoUrl }: SourcesPageProps) {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {Boolean(parseKeiyoushiRepoUrl(repo.url)) && (
+                  {!repo.url.startsWith('local://') && (
                     <button
                       type="button"
+                      data-repo-open-catalog={repo.id}
                       disabled={addingRepo}
-                      onClick={() => void startKeiyoushiScan(repo.url)}
+                      onClick={() =>
+                        void (parseKeiyoushiRepoUrl(repo.url)
+                          ? startKeiyoushiScan(repo.url)
+                          : startJsonRepoScan(repo.url))
+                      }
                       className="ky-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-50"
                     >
                       <BookOpen className="h-3.5 w-3.5" />

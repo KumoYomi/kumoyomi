@@ -1,0 +1,260 @@
+{
+  "valid": [
+    {
+      "text": "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://www.example.org/series/star-horizon/\",\"title\":\"Star Horizon\",\"favorite\":true,\"categories\":[\"Action\",\"Sci-Fi\",\"Action\"],\"updatedAt\":1749999100000,\"progress\":{\"url\":\"https://www.example.org/series/star-horizon/ch-12?chapter_id=ch_12&utm=drop#p4\",\"number\":12.5,\"pageIndex\":3,\"totalPages\":24,\"readAt\":1749999000000}},{\"url\":\"https://example.org/series/glass-harbor?id=gh_02\",\"title\":\"Glass Harbor\",\"favorite\":false,\"categories\":[],\"updatedAt\":1749999200000,\"progress\":{\"number\":0,\"pageIndex\":0,\"totalPages\":0,\"readAt\":1}}]}",
+      "items": 2
+    },
+    {
+      "text": "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1749990000000,\"unknownTop\":true,\"items\":[{\"url\":\"https://www.webtoons.com/fr/fantasy/chroniques-du-vent/list?title_no=482910&sort=newest\",\"title\":\"Chroniques du Vent\",\"favorite\":true,\"categories\":[\"Fantasy\"],\"updatedAt\":1750086400000,\"progress\":null,\"extraMeta\":{\"note\":\"ignore\"}},{\"url\":\"https://www.webtoons.com/en/sci-fi/orbit-drift/list?title_no=901234\",\"title\":\"Orbit Drift\",\"favorite\":false,\"categories\":[],\"updatedAt\":1749950000000,\"progress\":{\"url\":\"https://www.webtoons.com/en/sci-fi/orbit-drift/ep-7/viewer?title_no=901234&episode_no=7\",\"number\":null,\"pageIndex\":99999,\"totalPages\":100000,\"readAt\":1749950000000,\"extraProgress\":1}}]}",
+      "items": 2
+    },
+    {
+      "text": "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1,\"items\":[]}",
+      "items": 0
+    },
+    {
+      "text": "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"http://example.org/manga/paper-lantern\",\"title\":\"  Paper Lantern  \",\"favorite\":true,\"categories\":[],\"updatedAt\":1749999500000}]}",
+      "items": 1
+    },
+    {
+      "text": "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://www.webtoons.com/fr/fantasy/lune-de-verre/list?title_no=12\",\"title\":\"Lune de Verre\",\"favorite\":true,\"categories\":[\"Fantasy\"],\"updatedAt\":1749999100000,\"progress\":{\"url\":\"https://m.webtoons.com/fr/fantasy/lune-de-verre/episode-4/viewer?title_no=12&episode_no=4\",\"number\":4,\"pageIndex\":2,\"totalPages\":0,\"readAt\":1749999000000}},{\"url\":\"https://m.webtoons.com/fr/canvas/atelier-brume/list?title_no=12\",\"title\":\"Atelier Brume\",\"favorite\":true,\"categories\":[\"Canvas\"],\"updatedAt\":1749999200000,\"progress\":null}]}",
+      "items": 2
+    },
+    {
+      "text": "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://www.webtoons.com/fr/challenge/atelier-brume/list?title_no=12\",\"title\":\"Atelier Brume\",\"favorite\":false,\"categories\":[],\"updatedAt\":1749999300000,\"progress\":{\"url\":\"https://m.webtoons.com/fr/canvas/atelier-brume/episode-4/viewer?title_no=12&episode_no=4\",\"number\":null,\"pageIndex\":0,\"totalPages\":18,\"readAt\":1749999300000}},{\"url\":\"https://www.webtoons.com/en/canvas/mist-studio/list?title_no=12\",\"title\":\"Mist Studio\",\"favorite\":true,\"categories\":[],\"updatedAt\":1749999400000}]}",
+      "items": 2
+    }
+  ],
+  "invalid": [
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[],}",
+    "{\"format\":\"kumoyomi.backup\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":2,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"ios\",\"exportedAt\":1750000000000,\"items\":[]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750086400001,\"items\":[]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":0,\"items\":[]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/alpha\",\"title\":\"Alpha\",\"favorite\":true,\"categories\":[],\"updatedAt\":-100}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/alpha\",\"title\":\"Alpha\",\"favorite\":\"true\",\"categories\":[],\"updatedAt\":1750000000000}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/beta\",\"title\":\"Beta\",\"favorite\":false,\"categories\":[],\"updatedAt\":1750000000000,\"progress\":{\"number\":1,\"pageIndex\":-1,\"totalPages\":20,\"readAt\":1750000000000}}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/gamma\",\"title\":\"Gamma\",\"favorite\":false,\"categories\":[],\"updatedAt\":1750000000000,\"progress\":{\"number\":-0.5,\"pageIndex\":0,\"totalPages\":10,\"readAt\":1750000000000}}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/delta\",\"title\":\"Delta\",\"favorite\":false,\"categories\":[],\"updatedAt\":1750000000000,\"progress\":{\"number\":2,\"pageIndex\":5,\"totalPages\":5,\"readAt\":1750000000000}}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/epsilon\",\"title\":\"Epsilon\",\"favorite\":false,\"categories\":[],\"updatedAt\":1750000000000,\"progress\":{\"pageIndex\":0,\"totalPages\":12,\"readAt\":1750000000000}}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/zeta\",\"title\":\"Zeta\",\"favorite\":false,\"categories\":[],\"updatedAt\":1750000000000,\"progress\":null}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://www.example.org/manga/horizon/\",\"title\":\"Horizon\",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000},{\"url\":\"http://example.org/manga/horizon?ref=share#top\",\"title\":\"Horizon Two\",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://www.webtoons.com/fr/fantasy/ancien-titre/list?title_no=771122&sort=newest\",\"title\":\"Ancien Titre\",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000},{\"url\":\"https://webtoons.com/fr/action/nouveau-titre/list?title_no=771122\",\"title\":\"Nouveau Titre\",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://user:pass@example.org/manga/theta\",\"title\":\"Theta\",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/eta\",\"title\":\"Eta\",\"favorite\":false,\"categories\":[\"Action\"],\"updatedAt\":1750000000000,\"progress\":{\"number\":4,\"pageIndex\":1,\"totalPages\":15,\"readAt\":1750000000000}}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/iota\",\"title\":\"   \",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/lambda\",\"title\":\"Lambda\",\"favorite\":false,\"categories\":[],\"updatedAt\":1750000000000,\"progress\":{\"number\":3,\"pageIndex\":1,\"totalPages\":10,\"readAt\":1750000000000.5}}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/mu\",\"title\":\"Mu\",\"favorite\":false,\"categories\":[],\"updatedAt\":1750000000000,\"progress\":{\"number\":1000000.1,\"pageIndex\":0,\"totalPages\":0,\"readAt\":1750000000000}}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://www.webtoons.com/fr/canvas/atelier-brume/list?title_no=12\",\"title\":\"Atelier Brume\",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000},{\"url\":\"https://m.webtoons.com/fr/challenge/atelier-brume/list?title_no=12\",\"title\":\"Atelier Brume Mobile\",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"browser\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://www.webtoons.com/fr/fantasy/lune-de-verre/list?title_no=12\",\"title\":\"Lune de Verre\",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000},{\"url\":\"https://m.webtoons.com/fr/drama/lune-de-verre/list?title_no=12\",\"title\":\"Lune de Verre Mobile\",\"favorite\":true,\"categories\":[],\"updatedAt\":1750000000000}]}",
+    "{\"format\":\"kumoyomi.library\",\"version\":1,\"platform\":\"android\",\"exportedAt\":1750000000000,\"items\":[{\"url\":\"https://example.org/manga/rive-nord\",\"title\":\"Rive Nord\",\"favorite\":false,\"categories\":[],\"updatedAt\":1750000000000,\"progress\":{\"url\":\"https://portal.example.intranet/manga/rive-nord/ch-1\",\"number\":1,\"pageIndex\":0,\"totalPages\":12,\"readAt\":1750000000000}}]}"
+  ],
+  "urls": [
+    {
+      "raw": "HTTPS://WWW.Example.ORG/Manga/Star_Horizon///?utm_source=app&title_no=42&chapter_id=Ch_9&ID=ignored#page-3",
+      "clean": "https://www.example.org/Manga/Star_Horizon?chapter_id=Ch_9&title_no=42",
+      "key": "example.org/Manga/Star_Horizon?chapter_id=Ch_9&title_no=42"
+    },
+    {
+      "raw": "http://example.org/series/CloudDrift/?manga_id=m-10&id=abc_1&token=secret",
+      "clean": "http://example.org/series/CloudDrift?id=abc_1&manga_id=m-10",
+      "key": "example.org/series/CloudDrift?id=abc_1&manga_id=m-10"
+    },
+    {
+      "raw": "https://www.www.example.org/read/item-1",
+      "clean": "https://www.www.example.org/read/item-1",
+      "key": "www.example.org/read/item-1"
+    },
+    {
+      "raw": "https://example.org/series/Wind%20Song/ch%2D1",
+      "clean": "https://example.org/series/Wind%20Song/ch%2D1",
+      "key": "example.org/series/Wind%20Song/ch%2D1"
+    },
+    {
+      "raw": "https://www.webtoons.com/fr/fantasy/chroniques-du-vent/list?title_no=482910&sort=newest#top",
+      "clean": "https://www.webtoons.com/fr/fantasy/chroniques-du-vent/list?title_no=482910",
+      "key": "webtoons.com/fr?title_no=482910"
+    },
+    {
+      "raw": "https://www.webtoons.com/en/sci-fi/orbit-drift/episode-7/viewer?title_no=901234&episode_no=7&page=2",
+      "clean": "https://www.webtoons.com/en/sci-fi/orbit-drift/episode-7/viewer?episode_no=7&title_no=901234",
+      "key": "webtoons.com/en?episode_no=7&title_no=901234"
+    },
+    {
+      "raw": "http://WEBTOONS.COM/fr/action/nouveau-nom/list?title_no=482910&utm_medium=share",
+      "clean": "http://webtoons.com/fr/action/nouveau-nom/list?title_no=482910",
+      "key": "webtoons.com/fr?title_no=482910"
+    },
+    {
+      "raw": "https://www.webtoons.com/en/fantasy/star-drift/list?title_no=abc_123",
+      "clean": "https://www.webtoons.com/en/fantasy/star-drift/list?title_no=abc_123",
+      "key": "webtoons.com/en/fantasy/star-drift/list?title_no=abc_123"
+    },
+    {
+      "raw": "https://www.webtoons.com/zh-hant/drama/jade-river/list?title_no=654321&episode_no=12&id=extra",
+      "clean": "https://www.webtoons.com/zh-hant/drama/jade-river/list?episode_no=12&id=extra&title_no=654321",
+      "key": "webtoons.com/zh-hant?episode_no=12&title_no=654321"
+    },
+    {
+      "raw": "https://user:pass@example.org/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://reader@example.org/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org:443/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org?id=123",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "http://192.168.1.10/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "http://localhost/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://library.internal/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://-bad.example.org/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.a/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/manga/../secret",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/manga/%2e%2e/secret",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/manga\\one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/manga/star horizon",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/manga/star%2Ghorizon",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/manga/one?id=1&id=2",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/manga/one?id=bad.val",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/manga/one\n",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://www.webtoons.com/fr/canvas/atelier-brume/list?title_no=12&sort=newest",
+      "clean": "https://www.webtoons.com/fr/canvas/atelier-brume/list?title_no=12",
+      "key": "webtoons.com/fr/canvas?title_no=12"
+    },
+    {
+      "raw": "https://m.webtoons.com/fr/challenge/atelier-brume/list?title_no=12&utm_source=mobile#top",
+      "clean": "https://m.webtoons.com/fr/challenge/atelier-brume/list?title_no=12",
+      "key": "webtoons.com/fr/canvas?title_no=12"
+    },
+    {
+      "raw": "https://m.webtoons.com/fr/canvas/atelier-brume/episode-4/viewer?title_no=12&episode_no=4&utm_medium=share",
+      "clean": "https://m.webtoons.com/fr/canvas/atelier-brume/episode-4/viewer?episode_no=4&title_no=12",
+      "key": "webtoons.com/fr/canvas?episode_no=4&title_no=12"
+    },
+    {
+      "raw": "https://www.webtoons.com/fr/challenge/atelier-brume/episode-4/viewer?title_no=12&episode_no=4",
+      "clean": "https://www.webtoons.com/fr/challenge/atelier-brume/episode-4/viewer?episode_no=4&title_no=12",
+      "key": "webtoons.com/fr/canvas?episode_no=4&title_no=12"
+    },
+    {
+      "raw": "https://m.webtoons.com/fr/fantasy/lune-de-verre/list?title_no=12&sort=newest",
+      "clean": "https://m.webtoons.com/fr/fantasy/lune-de-verre/list?title_no=12",
+      "key": "webtoons.com/fr?title_no=12"
+    },
+    {
+      "raw": "https://www.webtoons.com/fr/fantasy/lune-de-verre/episode-4/viewer?title_no=12&episode_no=4&page=1",
+      "clean": "https://www.webtoons.com/fr/fantasy/lune-de-verre/episode-4/viewer?episode_no=4&title_no=12",
+      "key": "webtoons.com/fr?episode_no=4&title_no=12"
+    },
+    {
+      "raw": "https://catalog.example.onion/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "http://reader.example.i2p/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://docs.example.corp/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://portal.example.intranet/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://www.com/manga/paper-boat?id=pb_1",
+      "clean": "https://www.com/manga/paper-boat?id=pb_1",
+      "key": "www.com/manga/paper-boat?id=pb_1"
+    },
+    {
+      "raw": "https://example.org/manga/one#bad<frag>",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://reader.home.arpa/manga/one",
+      "clean": null,
+      "key": null
+    },
+    {
+      "raw": "https://example.org/manga/1?filter[a]=1&id=42",
+      "clean": "https://example.org/manga/1?id=42",
+      "key": "example.org/manga/1?id=42"
+    }
+  ]
+}

@@ -1,6 +1,33 @@
 import type { TranslationDict } from '@/src/core/i18n/types';
 
 export const fr: TranslationDict = {
+  'portable.sendCount': "Envoyer {{count}} titres et remplacer le précédent envoi du PC ?",
+  'portable.waiting': "Positions en attente · {{count}}. Elles seront reprises quand la liste des chapitres sera disponible, si la lecture locale est plus ancienne.",
+  'portable.title': "Échanger avec Android",
+  'portable.description': "Transfère tes favoris, tes catégories et ta dernière page. Les fiches sont reconnues par leur adresse. Les lectures plus récentes restent sur cet appareil.",
+  'portable.extra': "Les titres sans correspondance restent dans le fichier. Ouvre leur fiche depuis la même source, puis réimporte le fichier.",
+  'portable.export': "Exporter un fichier",
+  'portable.import': "Ouvrir un fichier",
+  'portable.push': "Envoyer sur Drive",
+  'portable.pull': "Recevoir de Drive",
+  'portable.driveHint': "Connecte Google Drive ci-dessus pour échanger sans fichier. Utilise le même compte sur les deux appareils.",
+  'portable.preview': "{{matched}} fiches reconnues · {{favorites}} favoris ou catégories à ajouter · {{progress}} positions à reprendre",
+  'portable.skips': "{{missing}} fiches sans correspondance · {{skipped}} positions conservées ou introuvables",
+  'portable.apply': "Appliquer les changements",
+  'portable.cancel': "Annuler",
+  'portable.saved': "Export terminé · {{count}} titres",
+  'portable.uploaded': "Envoi sur Drive terminé · {{count}} titres",
+  'portable.success': "Import terminé · {{favorites}} favoris modifiés · {{progress}} lectures mises à jour",
+  'portable.empty': "Aucun favori ni chapitre lu à transférer.",
+  'portable.noFile': "Aucun envoi Android trouvé. Sur ton téléphone, choisis « Envoyer sur Drive » avec le même compte.",
+  'portable.invalid': "Ce fichier ne correspond pas au format d’échange KumoYomi v1 (8 Mo maximum).",
+  'portable.error': "Échange impossible. Vérifie ton compte et la connexion, puis réessaie.",
+  'portable.busy': "Échange en cours…",
+  'portable.more': "Voir les titres sans correspondance",
+  'portable.date': "Envoi du {{date}}",
+  'portable.new': "Inclure les nouveaux favoris liés à une source déjà installée",
+  'portable.protection': "Aucun titre ne sera supprimé. Seuls les favoris et les lectures avec une adresse publique sont envoyés.",
+
   // Navigation & AppShell
   'nav.library': 'Bibliothèque',
   'nav.updates': 'Nouveautés',
@@ -243,6 +270,10 @@ export const fr: TranslationDict = {
   'sources.syncError': 'Erreur lors de la synchronisation.',
   'sources.importError': 'Erreur lors de l’import JSON.',
   'sources.invalidJson': 'JSON invalide.',
+  'sources.officialRepoChip': 'Sources officielles KumoYomi',
+  'sources.scanningJsonRepo': 'Chargement du catalogue ({{done}}/{{total}})...',
+  'sources.jsonCatalogSubtitle': '{{total}} source(s) disponibles dans {{name}} — cochez uniquement celles que vous souhaitez installer',
+  'sources.jsonCatalogImported': '{{name}} : {{installed}} source(s) installée(s).',
   'sources.keiyoushiChip': 'Keiyoushi (Mihon · FR)',
   'sources.scanningKeiyoushi': 'Analyse des extensions GitHub ({{done}}/{{total}})...',
   'sources.keiyoushiPickerTitle': 'Extensions françaises Mihon / Keiyoushi',
@@ -606,6 +637,8 @@ export const fr: TranslationDict = {
   'sync.errorPermissionDenied':
     'La permission d’accès aux API Google (googleapis.com) a été refusée.',
   'sync.errorCancelled': 'Connexion Google annulée.',
+  'sync.errorMissingScope':
+    'Autorisation Google Drive manquante : cochez bien la case Google Drive sur l’écran de connexion Google, puis réessayez.',
   'sync.errorExtensionOnly':
     'La connexion Google Drive est uniquement disponible dans l’extension navigateur installée.',
   'sync.syncFailed': 'Échec de la synchronisation Google Drive.',

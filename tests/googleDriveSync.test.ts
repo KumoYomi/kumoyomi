@@ -167,7 +167,7 @@ describe('Google OAuth helpers (googleAuth)', () => {
     );
   });
 
-  it('builds interactive OAuth URL with select_account prompt and required scopes', () => {
+  it('builds interactive OAuth URL with select_account consent prompt and required scopes', () => {
     const urlStr = buildGoogleOAuthUrl({
       clientId: '12345.apps.googleusercontent.com',
       redirectUri: 'https://abcdef.chromiumapp.org/',
@@ -184,7 +184,7 @@ describe('Google OAuth helpers (googleAuth)', () => {
     expect(parsed.searchParams.get('scope')).toBe(GOOGLE_DRIVE_SCOPES.join(' '));
     expect(parsed.searchParams.get('state')).toBe('state_xyz');
     expect(parsed.searchParams.get('include_granted_scopes')).toBe('true');
-    expect(parsed.searchParams.get('prompt')).toBe('select_account');
+    expect(parsed.searchParams.get('prompt')).toBe('select_account consent');
     expect(parsed.searchParams.get('login_hint')).toBeNull();
   });
 
@@ -243,6 +243,25 @@ describe('Google OAuth helpers (googleAuth)', () => {
       expect(err).toBeInstanceOf(GoogleDriveAuthError);
       expect((err as GoogleDriveAuthError).code).toBe('cancelled');
     }
+
+    // Missing drive.appdata scope (user unchecked granular Google Drive checkbox)
+    try {
+      parseGoogleOAuthRedirectUrl(
+        'https://abcdef.chromiumapp.org/#access_token=ya29.email_only&scope=https://www.googleapis.com/auth/userinfo.email&state=abc123',
+        'abc123',
+      );
+      expect.unreachable('Expected missing_scope error');
+    } catch (err) {
+      expect(err).toBeInstanceOf(GoogleDriveAuthError);
+      expect((err as GoogleDriveAuthError).code).toBe('missing_scope');
+    }
+
+    // Valid token with drive.appdata scope included
+    const withScopes = parseGoogleOAuthRedirectUrl(
+      'https://abcdef.chromiumapp.org/#access_token=ya29.ok&scope=https://www.googleapis.com/auth/userinfo.email%20https://www.googleapis.com/auth/drive.appdata&expires_in=3600&state=abc123',
+      'abc123',
+    );
+    expect(withScopes).toEqual({ accessToken: 'ya29.ok', expiresInSec: 3600 });
 
     // Silent refresh requires interaction
     for (const errCode of ['interaction_required', 'login_required', 'consent_required']) {
@@ -679,6 +698,44 @@ describe('Google Drive REST v3 appDataFolder client (googleDriveClient)', () => 
       name: 'GoogleDriveAuthError',
       code: 'needs_reauth',
     });
+  });
+
+  it('detects HTTP 403 insufficient scope as missing_scope and surfaces Google error details', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 403,
+              message: 'Request had insufficient authentication scopes.',
+              status: 'PERMISSION_DENIED',
+              details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }],
+            },
+          }),
+          { status: 403 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 403,
+              message: 'Google Drive API has not been used in project before.',
+              errors: [{ reason: 'accessNotConfigured' }],
+            },
+          }),
+          { status: 403 },
+        ),
+      );
+
+    await expect(findDriveSyncFile('email_only_tok')).rejects.toMatchObject({
+      name: 'GoogleDriveAuthError',
+      code: 'missing_scope',
+    });
+
+    await expect(findDriveSyncFile('other_tok')).rejects.toThrow(
+      /Google Drive API has not been used in project before/,
+    );
   });
 });
 

@@ -13,10 +13,39 @@ import {
   validateTemplateConfig,
 } from '@/src/core/parser/validator';
 import type { InstalledSourceRecord, RepositoryRecord, TemplateRecord } from '@/src/core/types/manga';
-import type { RawSourceConfig, SourceTemplateConfig } from '@/src/core/types/source';
+import type {
+  RawSourceConfig,
+  SourceConfig,
+  SourceTemplateConfig,
+} from '@/src/core/types/source';
+
+export const KUMOYOMI_OFFICIAL_REPO_URL =
+  'https://github.com/KumoYomi-Sources/extensions-source';
 
 export const LOCAL_IMPORTS_REPO_ID = 'repo_local_imports';
 const LEGACY_LOCAL_MANUAL_REPO_ID = 'local_manual';
+
+export interface JsonRepoCatalogEntry {
+  id: string;
+  name: string;
+  lang: string;
+  baseUrl: string;
+  iconUrl?: string;
+  nsfw: boolean;
+  extendsId?: string;
+  rawConfig: RawSourceConfig;
+  resolvedConfig: SourceConfig;
+}
+
+export interface JsonRepoCatalogScanResult {
+  repoId: string;
+  manifestUrl: string;
+  name: string;
+  description?: string;
+  version?: string;
+  templates: TemplateRecord[];
+  entries: JsonRepoCatalogEntry[];
+}
 
 export function isManualLocalRepoId(repoId: string | undefined): boolean {
   return repoId === LOCAL_IMPORTS_REPO_ID || repoId === LEGACY_LOCAL_MANUAL_REPO_ID;
@@ -175,11 +204,40 @@ export async function migrateLegacyInstalledSources(): Promise<number> {
   return updates.length;
 }
 
-export async function addOrRefreshRepositoryByUrl(rawInputUrl: string): Promise<{
-  repo: RepositoryRecord;
-  sourcesCount: number;
-  templatesCount: number;
-}> {
+async function fetchInBatches<T, R>(
+  items: T[],
+  batchSize: number,
+  worker: (item: T) => Promise<R>,
+  onProgress?: (done: number, total: number) => void,
+): Promise<R[]> {
+  const results: R[] = [];
+  let done = 0;
+  const total = items.length;
+  onProgress?.(0, total);
+  for (let i = 0; i < items.length; i += batchSize) {
+    const slice = items.slice(i, i + batchSize);
+    const batchResults = await Promise.all(
+      slice.map(async (item) => {
+        const res = await worker(item);
+        done += 1;
+        onProgress?.(done, total);
+        return res;
+      }),
+    );
+    results.push(...batchResults);
+  }
+  return results;
+}
+
+/**
+ * Fetches and validates a KumoYomi JSON repository manifest, its templates, and all listed
+ * source definitions WITHOUT installing them yet, so the user can selectively pick which
+ * sources to install from the catalog UI.
+ */
+export async function scanJsonRepositoryCatalog(
+  rawInputUrl: string,
+  onProgress?: (done: number, total: number) => void,
+): Promise<JsonRepoCatalogScanResult> {
   const manifestUrl = normalizeRepositoryInputUrl(rawInputUrl);
   const rawManifest = await fetchJsonResource<unknown>(manifestUrl);
   const manifest = validateRepositoryManifest(rawManifest);
@@ -187,69 +245,203 @@ export async function addOrRefreshRepositoryByUrl(rawInputUrl: string): Promise<
   const now = Date.now();
 
   const templateMap = await buildBaseTemplateMap();
+  const templateEntries = manifest.templates ?? [];
 
-  const repoTemplates: TemplateRecord[] = [];
-  for (const entry of manifest.templates ?? []) {
+  const repoTemplates = await fetchInBatches(templateEntries, 6, async (entry) => {
     const rawTpl =
       typeof entry === 'string'
         ? await fetchJsonResource<unknown>(new URL(entry, manifestUrl).toString())
         : entry;
     const tpl = validateTemplateConfig(rawTpl);
     templateMap.set(tpl.id, tpl);
-    repoTemplates.push({
+    return {
       id: tpl.id,
       repoId,
       config: tpl,
       updatedAt: now,
-    });
-  }
+    } satisfies TemplateRecord;
+  });
 
-  const rawSources: RawSourceConfig[] = [];
-  for (const entry of manifest.sources) {
-    const rawSrc =
-      typeof entry === 'string'
-        ? await fetchJsonResource<unknown>(new URL(entry, manifestUrl).toString())
-        : entry;
-    rawSources.push(validateRawSourceConfig(rawSrc));
-  }
+  const rawSources = await fetchInBatches(
+    manifest.sources,
+    8,
+    async (entry) => {
+      const rawSrc =
+        typeof entry === 'string'
+          ? await fetchJsonResource<unknown>(new URL(entry, manifestUrl).toString())
+          : entry;
+      return validateRawSourceConfig(rawSrc);
+    },
+    onProgress,
+  );
 
-  const existingSources = await db.sources.toArray();
-  const existingEnabledById = new Map(existingSources.map((s) => [s.id, s.enabled]));
-  const existingFavoriteById = new Map(existingSources.map((s) => [s.id, Boolean(s.favorite)]));
-
-  const resolvedRecords: InstalledSourceRecord[] = rawSources.map((rawSrc) => {
+  const entries: JsonRepoCatalogEntry[] = rawSources.map((rawSrc) => {
     const resolved = resolveSourceWithTemplates(rawSrc, templateMap);
     return {
       id: resolved.id,
-      repoId,
       name: resolved.name,
       lang: resolved.lang,
       baseUrl: resolved.baseUrl,
-      enabled: existingEnabledById.get(resolved.id) ?? true,
-      favorite: existingFavoriteById.get(resolved.id) ?? false,
+      iconUrl: resolved.iconUrl,
+      nsfw: Boolean(resolved.nsfw ?? rawSrc.nsfw),
       extendsId: resolved.extends,
       rawConfig: rawSrc,
       resolvedConfig: resolved,
-      updatedAt: now,
     };
   });
 
-  const repoRecord: RepositoryRecord = {
-    id: repoId,
+  return {
+    repoId,
+    manifestUrl,
     name: manifest.name,
-    url: manifestUrl,
     description: manifest.description,
     version: manifest.version,
+    templates: repoTemplates,
+    entries,
+  };
+}
+
+/**
+ * Installs ONLY the selected source IDs from a scanned KumoYomi JSON repository catalog,
+ * keeping any previously installed sources from the same repository intact.
+ */
+export async function installSelectedJsonRepoSources(
+  scan: JsonRepoCatalogScanResult,
+  selectedIds: string[],
+  options?: { skipAlreadyInstalled?: boolean },
+): Promise<{
+  repo: RepositoryRecord;
+  installedCount: number;
+  templatesCount: number;
+}> {
+  const selectedSet = new Set(selectedIds);
+  const chosenEntries = scan.entries.filter((entry) => selectedSet.has(entry.id));
+  const now = Date.now();
+
+  const existingSources = await db.sources.toArray();
+  const existingById = new Map(existingSources.map((s) => [s.id, s]));
+
+  const recordsToPut: InstalledSourceRecord[] = [];
+  for (const entry of chosenEntries) {
+    const existing = existingById.get(entry.id);
+    if (options?.skipAlreadyInstalled && existing) {
+      continue;
+    }
+    recordsToPut.push({
+      id: entry.id,
+      repoId: scan.repoId,
+      name: entry.name,
+      lang: entry.lang,
+      baseUrl: entry.baseUrl,
+      enabled: existing?.enabled ?? true,
+      favorite: existing?.favorite ?? false,
+      extendsId: entry.extendsId,
+      rawConfig: entry.rawConfig,
+      resolvedConfig: entry.resolvedConfig,
+      updatedAt: now,
+    });
+  }
+
+  const repoRecord: RepositoryRecord = {
+    id: scan.repoId,
+    name: scan.name,
+    url: scan.manifestUrl,
+    description: scan.description,
+    version: scan.version,
     lastFetchedAt: now,
   };
 
   await db.transaction('rw', [db.repositories, db.templates, db.sources], async () => {
     await db.repositories.put(repoRecord);
-    if (repoTemplates.length > 0) {
-      await db.templates.bulkPut(repoTemplates);
+    if (scan.templates.length > 0) {
+      await db.templates.bulkPut(
+        scan.templates.map((t) => ({ ...t, repoId: scan.repoId, updatedAt: now })),
+      );
     }
-    // Supprime d'anciennes sources orphelines de ce dépôt avant de réinjecter la liste à jour
-    const oldRepoSources = await db.sources.where('repoId').equals(repoId).primaryKeys();
+    if (recordsToPut.length > 0) {
+      await db.sources.bulkPut(recordsToPut);
+    }
+  });
+
+  await syncAllSourceRulesToBackground();
+  scheduleDebouncedCloudSync();
+
+  return {
+    repo: repoRecord,
+    installedCount: recordsToPut.length,
+    templatesCount: scan.templates.length,
+  };
+}
+
+/**
+ * Refreshes ONLY the sources already installed from a given KumoYomi JSON repository,
+ * updating their configs/templates without installing unselected catalog entries.
+ */
+export async function refreshInstalledJsonRepoSources(
+  repoId: string,
+  rawInputUrl: string,
+): Promise<{
+  repo: RepositoryRecord;
+  sourcesCount: number;
+  templatesCount: number;
+}> {
+  const scan = await scanJsonRepositoryCatalog(rawInputUrl);
+  const installedForRepo = await db.sources.where('repoId').equals(repoId).toArray();
+  const installedIds = new Set(installedForRepo.map((s) => s.id));
+  const idsToUpdate = scan.entries.filter((e) => installedIds.has(e.id)).map((e) => e.id);
+
+  const res = await installSelectedJsonRepoSources(
+    { ...scan, repoId },
+    idsToUpdate,
+    { skipAlreadyInstalled: false },
+  );
+  return {
+    repo: res.repo,
+    sourcesCount: res.installedCount,
+    templatesCount: res.templatesCount,
+  };
+}
+
+export async function addOrRefreshRepositoryByUrl(rawInputUrl: string): Promise<{
+  repo: RepositoryRecord;
+  sourcesCount: number;
+  templatesCount: number;
+}> {
+  const scan = await scanJsonRepositoryCatalog(rawInputUrl);
+  const now = Date.now();
+  const existingSources = await db.sources.toArray();
+  const existingEnabledById = new Map(existingSources.map((s) => [s.id, s.enabled]));
+  const existingFavoriteById = new Map(existingSources.map((s) => [s.id, Boolean(s.favorite)]));
+
+  const resolvedRecords: InstalledSourceRecord[] = scan.entries.map((entry) => ({
+    id: entry.id,
+    repoId: scan.repoId,
+    name: entry.name,
+    lang: entry.lang,
+    baseUrl: entry.baseUrl,
+    enabled: existingEnabledById.get(entry.id) ?? true,
+    favorite: existingFavoriteById.get(entry.id) ?? false,
+    extendsId: entry.extendsId,
+    rawConfig: entry.rawConfig,
+    resolvedConfig: entry.resolvedConfig,
+    updatedAt: now,
+  }));
+
+  const repoRecord: RepositoryRecord = {
+    id: scan.repoId,
+    name: scan.name,
+    url: scan.manifestUrl,
+    description: scan.description,
+    version: scan.version,
+    lastFetchedAt: now,
+  };
+
+  await db.transaction('rw', [db.repositories, db.templates, db.sources], async () => {
+    await db.repositories.put(repoRecord);
+    if (scan.templates.length > 0) {
+      await db.templates.bulkPut(scan.templates);
+    }
+    const oldRepoSources = await db.sources.where('repoId').equals(scan.repoId).primaryKeys();
     if (oldRepoSources.length > 0) {
       await db.sources.bulkDelete(oldRepoSources);
     }
@@ -263,7 +455,7 @@ export async function addOrRefreshRepositoryByUrl(rawInputUrl: string): Promise<
   return {
     repo: repoRecord,
     sourcesCount: resolvedRecords.length,
-    templatesCount: repoTemplates.length,
+    templatesCount: scan.templates.length,
   };
 }
 

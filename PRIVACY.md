@@ -1,4 +1,4 @@
-# KumoYomi Privacy Policy
+# KumoYomi Browser Extension Privacy Policy
 
 **Effective date:** December 31, 2026  
 **Extension:** KumoYomi (Firefox Add-on ID: `kumoyomi@kumoyomi.app`)
@@ -27,13 +27,21 @@ You can inspect, export (`Settings → Export backup`), or permanently wipe this
 
 ## 3. Optional Google Drive Sync (Opt-In)
 
-KumoYomi offers an **entirely optional, opt-in** Google Drive Sync feature (`Settings → Google Drive Sync`) to synchronize your library, reading progress, installed source configurations, and preferences across browsers/devices:
+KumoYomi offers an **entirely optional, opt-in** Google Drive Sync feature (`Settings → Google Drive Sync`) to synchronize your library, reading progress, installed source configurations, and preferences across browsers.
 
 - **Direct Browser ↔ Your Own Google Drive**: Sync traffic goes exclusively between your browser and Google's official OAuth/Drive APIs (`accounts.google.com`, `www.googleapis.com`, `oauth2.googleapis.com`). There is **no KumoYomi server**, relay, or third-party intermediary (`data_collection_permissions: none` remains unchanged).
 - **Minimal Scopes Only**:
-  - `https://www.googleapis.com/auth/drive.appdata`: Grants KumoYomi access **only** to its own hidden private `appDataFolder` (`kumoyomi-sync-v1.json`) inside your Google Drive. KumoYomi cannot list, read, or modify any of your other Google Drive files.
-  - `https://www.googleapis.com/auth/userinfo.email`: Used solely to display your connected Google account email in Settings and pass `login_hint` for silent OAuth token renewal.
+  - `https://www.googleapis.com/auth/drive.appdata`: Grants KumoYomi access **only** to its own hidden private `appDataFolder` (including the browser sync file `kumoyomi-sync-v1.json`) inside your Google Drive. KumoYomi cannot list, read, or modify any of your other Google Drive files.
+  - `https://www.googleapis.com/auth/userinfo.email`: Used solely to display your connected Google account email in Settings, to confirm the account for transfers and to pass `login_hint` for silent OAuth token renewal.
 - **Local Token Handling & Revocation**: OAuth access tokens are stored strictly locally in `browser.storage.local`. Clicking **Disconnect** immediately revokes the token with Google and clears it from local storage while keeping your local library intact.
+
+### Optional exchange with Android
+
+Library exchange between the browser extension and the Android app is manual and never runs automatically. You can export a [portable JSON file](shared/README.md) locally or manually send it through opt-in Google Drive to the app's private Drive area. Each file contains public title and chapter links, titles, favorite status, visible category labels, timestamps, and available reading positions. These files are readable text, so store them privately. The exchange excludes account data, authentication tokens, cookies, settings, installed extensions, and downloaded pages. The Android app skips titles kept only in hidden categories.
+
+The two platforms use separate files named `kumoyomi-portable-android-v1.json` and `kumoyomi-portable-browser-v1.json`. A send replaces the last transfer from that platform and does not modify the other platform's transfer or the full browser sync file. Receiving a file displays a preview before anything changes. Applying it can add local favorites and update reading positions, and a pending position is kept locally until the corresponding chapter list loads. Native browser-to-browser sync remains independent, and if you have enabled it, confirmed changes can later sync to your other browsers. Disconnecting does not itself delete previously sent files from Drive.
+
+The companion Android app **Kumo** is maintained at [KumoYomi/kumoyomi-android](https://github.com/KumoYomi/kumoyomi-android) and uses Google Play services for Drive authorization. Its [README](https://github.com/KumoYomi/kumoyomi-android/blob/HEAD/README.md) describes local storage and network use.
 
 ---
 

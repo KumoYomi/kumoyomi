@@ -4,6 +4,11 @@ import { DEFAULT_APP_SETTINGS, db } from '@/src/core/db/db';
 import { decodeHtmlEntitiesSafe } from '@/src/core/parser/domParser';
 import { parseKeiyoushiRepoUrl } from '@/src/core/parser/keiyoushiImporter';
 import { FRENCH_CUSTOM_RECIPES } from '@/src/core/parser/keiyoushiThemes';
+import {
+  installSelectedJsonRepoSources,
+  refreshInstalledJsonRepoSources,
+  scanJsonRepositoryCatalog,
+} from '@/src/core/parser/repositoryService';
 import { computeCustomAccentTokens, normalizeHexColor } from '@/src/core/theme/theme';
 import type { InstalledSourceRecord } from '@/src/core/types/manga';
 import { rankAndFilterSearchResults } from '@/src/features/explore/searchRanking';
@@ -277,6 +282,7 @@ describe('v0.5.0 pre-release fixes', () => {
     vi.spyOn(db.history, 'clear').mockImplementation((async () => { clearCalls.push('history'); }) as never);
     vi.spyOn(db.offlineChapters, 'clear').mockImplementation((async () => { clearCalls.push('offlineChapters'); }) as never);
     vi.spyOn(db.chapterPageBlobs, 'clear').mockImplementation((async () => { clearCalls.push('chapterPageBlobs'); }) as never);
+    vi.spyOn(db.pendingResume, 'clear').mockImplementation((async () => { clearCalls.push('pendingResume'); }) as never);
     vi.spyOn(db.chapterPageLists, 'clear').mockImplementation((async () => { clearCalls.push('chapterPageLists'); }) as never);
 
     vi.spyOn(db.chapters, 'get').mockImplementation((async (id: string) => storedChapters.get(id)) as never);
@@ -327,8 +333,91 @@ describe('v0.5.0 pre-release fixes', () => {
     expect(clearCalls).toContain('offlineChapters');
     expect(clearCalls).toContain('chapterPageBlobs');
     expect(clearCalls).toContain('chapterPageLists');
+    expect(clearCalls).toContain('pendingResume');
 
     txSpy.mockRestore();
+    vi.restoreAllMocks();
+  });
+
+  it('scans a JSON repo selectively without bulk-installing all sources and refreshes only installed ones', async () => {
+    const manifestUrl = 'https://raw.githubusercontent.com/KumoYomi-Sources/extensions-source/main/index.json';
+    const baseSource = (id: string, name: string, nsfw = false) => ({
+      id,
+      name,
+      lang: 'fr',
+      extends: 'madara',
+      baseUrl: `https://${id}.example`,
+      ...(nsfw ? { nsfw: true } : {}),
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === manifestUrl) {
+        return new Response(
+          JSON.stringify({
+            name: 'KumoYomi Extensions Source',
+            version: '2.0.0',
+            templates: [],
+            sources: ['./sources/fr/a-fr.json', './sources/fr/b-fr.json', './sources/fr/c-fr.json'],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/a-fr.json')) return new Response(JSON.stringify(baseSource('a-fr', 'Alpha')), { status: 200 });
+      if (url.endsWith('/b-fr.json')) return new Response(JSON.stringify(baseSource('b-fr', 'Beta')), { status: 200 });
+      if (url.endsWith('/c-fr.json')) return new Response(JSON.stringify(baseSource('c-fr', 'Gamma', true)), { status: 200 });
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch);
+
+    const savedRepos = new Map<string, unknown>();
+    const savedSources = new Map<string, InstalledSourceRecord>();
+
+    vi.spyOn(db, 'transaction').mockImplementation(((...args: unknown[]) => {
+      const cb = args[args.length - 1] as () => Promise<unknown>;
+      return cb();
+    }) as never);
+    vi.spyOn(db.templates, 'toArray').mockResolvedValue([]);
+    vi.spyOn(db.templates, 'bulkPut').mockResolvedValue(undefined as never);
+    vi.spyOn(db.repositories, 'put').mockImplementation((async (repo: { id: string }) => {
+      savedRepos.set(repo.id, repo);
+      return repo.id;
+    }) as never);
+    vi.spyOn(db.sources, 'toArray').mockImplementation((async () =>
+      Array.from(savedSources.values())) as never);
+    vi.spyOn(db.sources, 'bulkPut').mockImplementation((async (rows: InstalledSourceRecord[]) => {
+      for (const r of rows) savedSources.set(r.id, r);
+    }) as never);
+    vi.spyOn(db.sources, 'where').mockImplementation((() => ({
+      equals: (repoId: string) => ({
+        toArray: async () => Array.from(savedSources.values()).filter((s) => s.repoId === repoId),
+      }),
+    })) as never);
+
+    // 1. Scanning must NOT install any sources automatically
+    const progressCalls: Array<[number, number]> = [];
+    const scan = await scanJsonRepositoryCatalog(
+      'https://github.com/KumoYomi-Sources/extensions-source',
+      (done, total) => progressCalls.push([done, total]),
+    );
+    expect(scan.entries.map((e) => e.id)).toEqual(['a-fr', 'b-fr', 'c-fr']);
+    expect(scan.entries[2]?.nsfw).toBe(true);
+    expect(progressCalls[progressCalls.length - 1]).toEqual([3, 3]);
+    expect(savedSources.size).toBe(0);
+    expect(savedRepos.size).toBe(0);
+
+    // 2. Installing ONLY ['a-fr'] installs strictly 1 source
+    const res1 = await installSelectedJsonRepoSources(scan, ['a-fr'], {
+      skipAlreadyInstalled: true,
+    });
+    expect(res1.installedCount).toBe(1);
+    expect(Array.from(savedSources.keys())).toEqual(['a-fr']);
+    expect(savedRepos.size).toBe(1);
+
+    // 3. Refreshing repo updates ONLY already-installed ['a-fr'], never bulk-adding b-fr / c-fr
+    const refRes = await refreshInstalledJsonRepoSources(scan.repoId, scan.manifestUrl);
+    expect(refRes.sourcesCount).toBe(1);
+    expect(Array.from(savedSources.keys())).toEqual(['a-fr']);
+
     vi.restoreAllMocks();
   });
 });

@@ -20,6 +20,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { type ChangeEvent, useEffect, useState } from 'react';
+import { PortableExchange } from './PortableExchange';
 import { CustomSelect } from '@/src/components/CustomSelect';
 import { PreloadControl } from '@/src/components/PreloadControl';
 import { ToggleSwitch } from '@/src/components/ToggleSwitch';
@@ -414,6 +415,8 @@ export function SettingsPage() {
     } catch (err) {
       if (err instanceof GoogleDriveAuthError && err.code === 'cancelled') {
         setGdriveFeedback({ kind: 'error', text: t('sync.errorCancelled') });
+      } else if (err instanceof GoogleDriveAuthError && err.code === 'missing_scope') {
+        setGdriveFeedback({ kind: 'error', text: t('sync.errorMissingScope') });
       } else if (err instanceof GoogleDriveAuthError && err.code === 'identity_unavailable') {
         setGdriveFeedback({ kind: 'error', text: t('sync.errorExtensionOnly') });
       } else {
@@ -1312,6 +1315,8 @@ export function SettingsPage() {
           )}
         </div>
       </section>
+
+      <PortableExchange connected={isGdriveConnected} syncing={isGdriveSyncing} />
 
       {/* Sauvegarde & Cache local */}
       <section className="ky-surface space-y-4 rounded-2xl border p-4 sm:p-5">
